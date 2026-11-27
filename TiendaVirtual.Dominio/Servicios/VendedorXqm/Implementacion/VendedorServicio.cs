@@ -205,7 +205,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 var tieneLogo = !string.IsNullOrWhiteSpace(dto.LogoUrl);
                 var tieneBanner = !string.IsNullOrWhiteSpace(dto.BannerUrl);
-                if (!tieneLogo && !tieneBanner)
+                if (!tieneLogo && !tieneBanner && !dto.QuitarLogo && !dto.QuitarBanner)
                     return ResultadoOperacion<VendedorPerfilDto>.SetError("Indica al menos logo o banner.");
 
                 var vendedor = await _context.Vendedores
@@ -220,8 +220,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 if (tieneLogo)
                     vendedor.LogoUrl = dto.LogoUrl!.Trim();
+                else if (dto.QuitarLogo)
+                    vendedor.LogoUrl = null;
+
                 if (tieneBanner)
                     vendedor.BannerUrl = dto.BannerUrl!.Trim();
+                else if (dto.QuitarBanner)
+                    vendedor.BannerUrl = null;
 
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<VendedorPerfilDto>.SetExito(

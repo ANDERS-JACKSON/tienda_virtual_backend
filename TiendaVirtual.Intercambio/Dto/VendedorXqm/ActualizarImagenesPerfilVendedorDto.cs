@@ -13,5 +13,11 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
 
         [MaxLength(500)]
         public string? BannerUrl { get; set; }
+
+        /// <summary>Si es true, deja la tienda sin logo.</summary>
+        public bool QuitarLogo { get; set; }
+
+        /// <summary>Si es true, deja la tienda sin banner.</summary>
+        public bool QuitarBanner { get; set; }
     }
 }
