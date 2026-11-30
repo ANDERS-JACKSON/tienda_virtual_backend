@@ -29,7 +29,8 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
                 Activa = v.Activa,
                 CantidadDisponible = v.Stock?.CantidadDisponible ?? 0,
                 CantidadReservada = v.Stock?.CantidadReservada ?? 0,
-                UmbralStockBajo = v.Stock?.UmbralStockBajo ?? 5
+                UmbralStockBajo = v.Stock?.UmbralStockBajo ?? 5,
+                AtributoValorIds = v.AtributosValor?.Select(a => a.AtributoValorId).ToList() ?? new List<int>()
             };
         }
 

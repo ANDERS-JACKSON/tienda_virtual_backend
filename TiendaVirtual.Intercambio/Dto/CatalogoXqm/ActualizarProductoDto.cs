@@ -26,6 +26,12 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         [MaxLength(150)]
         public string? DescripcionCorta { get; set; }
 
+        [MaxLength(160)]
+        public string? MetaTitulo { get; set; }
+
+        [MaxLength(300)]
+        public string? MetaDescripcion { get; set; }
+
         [MaxLength(200)]
         public string? Material { get; set; }
 

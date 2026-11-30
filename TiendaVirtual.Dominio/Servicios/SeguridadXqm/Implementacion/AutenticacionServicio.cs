@@ -121,10 +121,14 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     return ResultadoOperacion<LoginRespuestaDto>.SetError("Correo o contraseña incorrectos.");
                 }
 
+                if (PendienteActivacion(usuario))
+                    return ResultadoOperacion<LoginRespuestaDto>.SetError(MensajeNoActivado);
+
                 RegistrarExitoAcceso(usuario);
                 await _context.SaveChangesAsync();
 
-                return await ProcesarAccesoUsuarioAsync(usuario, direccionIp, agenteUsuario);
+                var canal = NormalizarCanal(dto.Canal);
+                return await ProcesarAccesoUsuarioAsync(usuario, direccionIp, agenteUsuario, canal: canal);
             }
             catch (Exception ex)
             {
@@ -178,6 +182,11 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (!roles.Any(r => ROLES_CON_2FA.Contains(r)))
                     return ResultadoOperacion<TokenRespuestaDto>.SetError(
                         "Este usuario no requiere autenticación de dos factores.");
+
+                var canalToken = principal.FindFirst("canal")?.Value;
+                var mensajeCanal = MensajeCanalInvalido(roles, NormalizarCanal(canalToken));
+                if (mensajeCanal != null)
+                    return ResultadoOperacion<TokenRespuestaDto>.SetError(mensajeCanal);
 
                 // A3: bloqueo por intentos fallidos del código 2FA.
                 if (usuario.Bloqueo2FaHasta.HasValue && usuario.Bloqueo2FaHasta.Value > DateTime.UtcNow)
@@ -266,6 +275,10 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (!terminos.Exito)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError(terminos.Mensaje);
 
+                var clave = ContrasenaValidador.Validar(dto.Contrasena);
+                if (!clave.Exito)
+                    return ResultadoOperacion<RegistroRespuestaDto>.SetError(clave.Mensaje);
+
                 var validacionComun = await ValidarRegistroComunAsync(dto.Correo, dto.Persona);
                 if (!validacionComun.Exito)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError(validacionComun.Mensaje);
@@ -274,12 +287,10 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 _context.Personas.Add(persona);
                 await _context.SaveChangesAsync();
 
-                // Clave auto generada: el usuario la recibirá por correo
-                var claveAuto = GenerarClaveNumerica(LONGITUD_CLAVE_AUTO);
-
-                var usuario = CrearUsuario(persona.PersonaId, dto.Correo, claveAuto, forzarCambioClave: true);
+                var usuario = CrearUsuario(persona.PersonaId, dto.Correo, dto.Contrasena, forzarCambioClave: false);
                 usuario.FechaAceptacionTerminos = DateTime.UtcNow;
                 usuario.VersionPoliticas = PoliticasConsentimiento.VersionVigente;
+                var tokenActivacion = PrepararActivacion(usuario);
                 _context.Usuarios.Add(usuario);
                 await _context.SaveChangesAsync();
 
@@ -294,7 +305,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
                 // Envío de correo fuera de la transacción para no demorar el commit
                 var nombre = $"{persona.Nombres} {persona.ApellidoPaterno}".Trim();
-                var correoEnviado = await IntentarEnviarCreacionAsync(usuario.UsuarioId, dto.Correo, claveAuto);
+                var correoEnviado = await EnviarCorreoActivacionAsync(usuario, nombre, tokenActivacion);
 
                 return ResultadoOperacion<RegistroRespuestaDto>.SetExito(new RegistroRespuestaDto
                 {
@@ -303,8 +314,8 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     NombreCompleto = nombre,
                     CorreoEnviado = correoEnviado,
                     Mensaje = correoEnviado
-                        ? "Tu cuenta fue creada. Te enviamos la contraseña a tu correo electrónico."
-                        : "Tu cuenta fue creada, pero no pudimos enviar el correo con la contraseña. Contacta al soporte."
+                        ? "Revisa tu correo y pulsa ACTIVAR CUENTA. Hasta entonces no podrás ingresar."
+                        : "Tu cuenta fue creada, pero no pudimos enviar el correo de activación. Vuelve a pedirlo desde el ingreso."
                 });
             }
             catch (Exception ex)
@@ -336,24 +347,26 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (!terminos.Exito)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError(terminos.Mensaje);
 
+                var claveVendedor = ContrasenaValidador.Validar(dto.Contrasena);
+                if (!claveVendedor.Exito)
+                    return ResultadoOperacion<RegistroRespuestaDto>.SetError(claveVendedor.Mensaje);
+
                 var validacionComun = await ValidarRegistroComunAsync(dto.Correo, dto.Persona);
                 if (!validacionComun.Exito)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError(validacionComun.Mensaje);
 
-                // Slug único
-                var slug = dto.SlugTienda.ToLower();
-                if (await _context.Vendedores.AnyAsync(v => v.SlugTienda == slug))
+                var slug = await ResolverSlugTiendaAsync(dto.NombreTienda, dto.SlugTienda);
+                if (slug == null)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError("Ese nombre de tienda ya está en uso, prueba con otro.");
 
                 var persona = dto.Persona.ToEntidad();
                 _context.Personas.Add(persona);
                 await _context.SaveChangesAsync();
 
-                var claveAuto = GenerarClaveNumerica(LONGITUD_CLAVE_AUTO);
-
-                var usuario = CrearUsuario(persona.PersonaId, dto.Correo, claveAuto, forzarCambioClave: true);
+                var usuario = CrearUsuario(persona.PersonaId, dto.Correo, dto.Contrasena, forzarCambioClave: false);
                 usuario.FechaAceptacionTerminos = DateTime.UtcNow;
                 usuario.VersionPoliticas = PoliticasConsentimiento.VersionVigente;
+                var tokenActivacion = PrepararActivacion(usuario);
                 _context.Usuarios.Add(usuario);
                 await _context.SaveChangesAsync();
 
@@ -393,7 +406,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 await transaccion.CommitAsync();
 
                 var nombre = $"{persona.Nombres} {persona.ApellidoPaterno}".Trim();
-                var correoEnviado = await IntentarEnviarCreacionAsync(usuario.UsuarioId, dto.Correo, claveAuto);
+                var correoEnviado = await EnviarCorreoActivacionAsync(usuario, nombre, tokenActivacion);
 
                 return ResultadoOperacion<RegistroRespuestaDto>.SetExito(new RegistroRespuestaDto
                 {
@@ -402,8 +415,8 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     NombreCompleto = nombre,
                     CorreoEnviado = correoEnviado,
                     Mensaje = correoEnviado
-                        ? "Tu tienda fue creada. Te enviamos la contraseña a tu correo electrónico."
-                        : "Tu tienda fue creada, pero no pudimos enviar el correo con la contraseña. Contacta al soporte."
+                        ? "Revisa tu correo y pulsa ACTIVAR CUENTA. Hasta entonces no podrás ingresar."
+                        : "Tu tienda fue creada, pero no pudimos enviar el correo de activación. Vuelve a pedirlo desde el ingreso."
                 });
             }
             catch (Exception ex)
@@ -891,12 +904,15 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
             if (await _context.Usuarios.AnyAsync(u => u.Correo == correo.ToLower()))
                 return ResultadoOperacion<bool>.SetError("Ya existe una cuenta con este correo.");
 
-            // Documento único por tipo
-            var tipoDocumento = (TipoDocumentoIdentidad)personaDto.TipoDocumento.Id;
-            if (await _context.Personas.AnyAsync(p =>
-                    p.TipoDocumento == tipoDocumento &&
-                    p.NumeroDocumento == personaDto.NumeroDocumento))
-                return ResultadoOperacion<bool>.SetError("Ya existe una persona registrada con este documento.");
+            if (!string.IsNullOrWhiteSpace(personaDto.NumeroDocumento))
+            {
+                var tipoDocumento = (TipoDocumentoIdentidad)personaDto.TipoDocumento.Id;
+                var documento = personaDto.NumeroDocumento.Trim();
+                if (await _context.Personas.AnyAsync(p =>
+                        p.TipoDocumento == tipoDocumento &&
+                        p.NumeroDocumento == documento))
+                    return ResultadoOperacion<bool>.SetError("Ya existe una persona registrada con este documento.");
+            }
 
             return ResultadoOperacion<bool>.SetExito(true);
         }
@@ -1066,21 +1082,44 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
             };
         }
 
+        private static string NormalizarCanal(string? canal) =>
+            string.Equals(canal, "admin", StringComparison.OrdinalIgnoreCase) ? "admin" : "tienda";
+
+        /// <summary>
+        /// El personal (ADMIN, VERIFICADOR) solo entra por el panel. La tienda rechaza esas cuentas.
+        /// </summary>
+        private static string? MensajeCanalInvalido(IEnumerable<string> roles, string canal)
+        {
+            var esPersonal = roles.Any(r => ROLES_CON_2FA.Contains(r));
+            if (canal == "admin" && !esPersonal)
+                return "Esta cuenta no tiene acceso al panel de administración.";
+            if (canal != "admin" && esPersonal)
+                return "Las cuentas de administración ingresan solo por el panel de administración.";
+            return null;
+        }
+
         private async Task<ResultadoOperacion<LoginRespuestaDto>> ProcesarAccesoUsuarioAsync(
             Usuario usuario,
             string? direccionIp,
             string? agenteUsuario,
-            bool esLoginExterno = false)
+            bool esLoginExterno = false,
+            string canal = "tienda")
         {
             if (usuario.Estado != TipoEstadoUsuario.Activo)
                 return ResultadoOperacion<LoginRespuestaDto>.SetError(
                     "Tu cuenta no está activa. Comunícate con el administrador.");
 
+            canal = NormalizarCanal(canal);
             var roles = usuario.UsuarioRoles.Select(ur => ur.Rol.Nombre).ToList();
+            var mensajeCanal = MensajeCanalInvalido(roles, canal);
+            if (mensajeCanal != null)
+                return ResultadoOperacion<LoginRespuestaDto>.SetError(mensajeCanal);
+
             var requiere2Fa = roles.Any(r => ROLES_CON_2FA.Contains(r));
 
             if (!requiere2Fa)
             {
+                var primerIngreso = usuario.UltimoAcceso == null;
                 usuario.UltimoAcceso = DateTime.UtcNow;
                 var token = await EmitirTokensAsync(
                     usuario, direccionIp, agenteUsuario, omitirForzarCambioClave: esLoginExterno);
@@ -1088,6 +1127,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 return ResultadoOperacion<LoginRespuestaDto>.SetExito(new LoginRespuestaDto
                 {
                     Requiere2Fa = false,
+                    PrimerIngreso = primerIngreso,
                     Token = token
                 });
             }
@@ -1108,7 +1148,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 var secretoNuevo = _twoFactorService.GenerarSecreto();
                 var secretoCifrado = _twoFactorService.CifrarSecreto(secretoNuevo, clave);
                 var tokenTemporalSetup = _jwtService.GenerarTokenTemporal2Fa(
-                    usuario.UsuarioId, secretoCifrado);
+                    usuario.UsuarioId, secretoCifrado, canal: canal);
 
                 return ResultadoOperacion<LoginRespuestaDto>.SetExito(new LoginRespuestaDto
                 {
@@ -1121,7 +1161,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 });
             }
 
-            var tokenTemporal = _jwtService.GenerarTokenTemporal2Fa(usuario.UsuarioId);
+            var tokenTemporal = _jwtService.GenerarTokenTemporal2Fa(usuario.UsuarioId, canal: canal);
             return ResultadoOperacion<LoginRespuestaDto>.SetExito(new LoginRespuestaDto
             {
                 Requiere2Fa = true,

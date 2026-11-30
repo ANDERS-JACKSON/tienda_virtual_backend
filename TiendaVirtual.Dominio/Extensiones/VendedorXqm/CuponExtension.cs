@@ -23,11 +23,15 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
             cupon.Codigo = dto.Codigo.Normalizar();
             cupon.TipoDescuento = (TipoDescuentoCupon)dto.TipoDescuento.Id;
             cupon.ValorDescuento = dto.ValorDescuento;
+            cupon.DescuentoMaximo = dto.DescuentoMaximo;
             cupon.MesesGratis = dto.MesesGratis;
             cupon.UsosMaximos = dto.UsosMaximos;
+            cupon.LimitePorUsuario = dto.LimitePorUsuario;
             cupon.UsosRealizados = dto.UsosRealizados;
+            cupon.FechaInicio = dto.FechaInicio;
             cupon.ValidoHasta = dto.ValidoHasta;
             cupon.Activo = dto.Activo;
+            cupon.Descripcion = dto.Descripcion;
 
             return cupon;
         }
@@ -47,11 +51,15 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
                 Nombre = entidad.TipoDescuento.GetDescription()
             };
             dto.ValorDescuento = entidad.ValorDescuento;
+            dto.DescuentoMaximo = entidad.DescuentoMaximo;
             dto.MesesGratis = entidad.MesesGratis;
             dto.UsosMaximos = entidad.UsosMaximos;
+            dto.LimitePorUsuario = entidad.LimitePorUsuario;
             dto.UsosRealizados = entidad.UsosRealizados;
+            dto.FechaInicio = entidad.FechaInicio;
             dto.ValidoHasta = entidad.ValidoHasta;
             dto.Activo = entidad.Activo;
+            dto.Descripcion = entidad.Descripcion;
 
             return dto;
         }

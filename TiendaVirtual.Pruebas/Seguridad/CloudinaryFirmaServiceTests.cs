@@ -101,7 +101,7 @@ namespace TiendaVirtual.Pruebas.Seguridad
         }
 
         [Fact]
-        public void Cliente_ReclamoYResenaVanASuCarpeta()
+        public void Cliente_ResenaVaASuCarpeta()
         {
             var servicio = Crear(new Dictionary<string, string?>
             {
@@ -111,11 +111,9 @@ namespace TiendaVirtual.Pruebas.Seguridad
             });
             var usuarioId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
-            var reclamo = servicio.Firmar("reclamo", ["CLIENTE"], usuarioId);
             var resena = servicio.Firmar("resena", ["CLIENTE"], usuarioId);
 
-            Assert.True(reclamo.Exito);
-            Assert.Equal("tienda/clientes/aaaaaaaabbbbccccddddeeeeeeeeeeee/reclamos", reclamo.Datos!.Folder);
+            Assert.True(resena.Exito);
             Assert.Equal("tienda/clientes/aaaaaaaabbbbccccddddeeeeeeeeeeee/resenas", resena.Datos!.Folder);
         }
 
@@ -185,17 +183,22 @@ namespace TiendaVirtual.Pruebas.Seguridad
         }
 
         [Fact]
-        public void UrlEntregaImagen_ArmaCloudinaryYRespetaHttps()
+        public void UrlEntregaImagen_ArmaRutaLocalYRespetaHttps()
         {
             Assert.Equal(
-                "https://res.cloudinary.com/demo/image/upload/w_128,h_128,c_fill,q_auto,f_auto/tienda/vendedores/1/productos/abc",
-                IdentificadorMedia.UrlEntregaImagen("tienda/vendedores/1/productos/abc", "demo"));
+                "http://localhost:5246/media/tienda/vendedores/1/productos/abc-sm.webp",
+                IdentificadorMedia.UrlEntregaImagen(
+                    "tienda/vendedores/1/productos/abc", "http://localhost:5246"));
+            Assert.Equal(
+                "http://localhost:5246/media/patrones/abc.pdf",
+                IdentificadorMedia.UrlEntregaArchivo("patrones/abc.pdf", "http://localhost:5246/"));
             Assert.Equal(
                 "https://res.cloudinary.com/demo/image/upload/v1/tienda/abc",
                 IdentificadorMedia.UrlEntregaImagen(
-                    "https://res.cloudinary.com/demo/image/upload/v1/tienda/abc", "demo"));
+                    "https://res.cloudinary.com/demo/image/upload/v1/tienda/abc", "http://localhost:5246"));
             Assert.Null(IdentificadorMedia.UrlEntregaImagen("tienda/abc", null));
-            Assert.Null(IdentificadorMedia.UrlEntregaImagen("https://evil.example/x.png", "demo"));
+            Assert.Null(IdentificadorMedia.UrlEntregaImagen("https://evil.example/x.png", "http://localhost:5246"));
+            Assert.Null(IdentificadorMedia.UrlEntregaImagen("privado/kyc/abc.jpg", "http://localhost:5246"));
         }
     }
 

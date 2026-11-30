@@ -2,9 +2,11 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using TiendaVirtual.Comun.Enumeracion;
+using TiendaVirtual.Dominio.Servicios.ReporteXqm;
 using TiendaVirtual.Dominio.Servicios.VendedorXqm;
 using TiendaVirtual.Dominio.Servicios.VentaXqm;
 using TiendaVirtual.Intercambio;
+using TiendaVirtual.Intercambio.Dto.ReporteXqm;
 using TiendaVirtual.Intercambio.Dto.Sistema;
 using TiendaVirtual.Intercambio.Dto.VendedorXqm;
 using TiendaVirtual.Intercambio.Dto.VentaXqm;
@@ -17,15 +19,18 @@ namespace TiendaVirtual.Api.Controllers.VendedorXqm
     {
         private readonly IVendedorServicio _servicio;
         private readonly IOrdenServicio _ordenServicio;
+        private readonly IReporteVendedorServicio _reporteServicio;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
         public VendedorController(
             IVendedorServicio servicio,
             IOrdenServicio ordenServicio,
+            IReporteVendedorServicio reporteServicio,
             IHttpContextAccessor httpContextAccessor)
         {
             _servicio = servicio;
             _ordenServicio = ordenServicio;
+            _reporteServicio = reporteServicio;
             _httpContextAccessor = httpContextAccessor;
         }
 
@@ -62,6 +67,17 @@ namespace TiendaVirtual.Api.Controllers.VendedorXqm
             var usuarioId = ObtenerUsuarioId();
             if (usuarioId == null) return Unauthorized();
             var r = await _servicio.ActualizarImagenesPerfilAsync(usuarioId.Value, dto);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
+        [HttpGet("mi-escritorio")]
+        [Authorize(Roles = "VENDEDOR")]
+        public async Task<ActionResult<ResultadoOperacion<ReporteVendedorEscritorioDto>>> ObtenerMiEscritorio(
+            [FromQuery] string? filtro = "mes")
+        {
+            var usuarioId = ObtenerUsuarioId();
+            if (usuarioId == null) return Unauthorized();
+            var r = await _reporteServicio.EscritorioAsync(usuarioId.Value, filtro);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

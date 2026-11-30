@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -11,10 +11,17 @@ namespace TiendaVirtual.Dominio.Modelo.CatalogoXqm
 {
     public class Oferta
     {
+        public const string AlcanceProducto = "producto";
+        public const string AlcanceVariante = "variante";
+
         public int OfertaId { get; set; }
 
         [Required]
         public int ProductoId { get; set; }
+
+        /// <summary>producto = todas las variantes; variante = solo las filas de oferta_variante.</summary>
+        [MaxLength(15)]
+        public string Alcance { get; set; } = AlcanceProducto;
 
         public string? Nombre { get; set; }
         public decimal? PorcentajeDescuento { get; set; }
@@ -24,6 +31,7 @@ namespace TiendaVirtual.Dominio.Modelo.CatalogoXqm
         public bool Activa { get; set; }
 
         public virtual Producto Producto { get; set; } = null!;
+        public virtual ICollection<OfertaVariante> VariantesEnlazadas { get; set; } = new List<OfertaVariante>();
 
         public ResultadoOperacion<bool> Validar()
         {

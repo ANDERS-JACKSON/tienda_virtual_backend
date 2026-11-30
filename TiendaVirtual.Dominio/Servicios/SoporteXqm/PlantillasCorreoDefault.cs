@@ -120,6 +120,30 @@ namespace TiendaVirtual.Dominio.Servicios.SoporteXqm
             <p style=""margin:0 0 18px;"">Monto de renovación: <strong>{monto}</strong></p>
             <p style=""margin:0;text-align:center;font-size:13px;color:#555555;"">Ya puedes renovar desde <strong>Mi suscripción</strong> en tu panel. El tiempo pagado se suma a tu fecha actual.</p>")),
 
+            PlantillaCorreo.PedidoEntregadoCliente => (
+                "Tu pedido {numeroPedido} fue entregado",
+                Envolver(@"
+            <p style=""margin:0 0 12px;text-align:center;""><strong>{cliente}</strong>, tu pedido se marcó como entregado.</p>
+            <p style=""margin:0 0 18px;text-align:center;"">La tienda <strong>{nombreTienda}</strong> confirmó la entrega de <strong>{numeroSuborden}</strong>.</p>
+            <p style=""margin:0 0 18px;text-align:center;background:#efefef;padding:10px 12px;font-weight:700;letter-spacing:0.08em;"">PEDIDO {numeroPedido}</p>
+            <p style=""margin:0;text-align:center;font-size:13px;color:#555555;"">Si algo no coincide, responde este correo.</p>")),
+
+            PlantillaCorreo.ActivarCuenta => (
+                "Debes activar tu cuenta",
+                Envolver(@"
+            <p style=""margin:0 0 12px;text-align:center;""><strong>{nombre}</strong>, te has registrado con éxito.</p>
+            <p style=""margin:0 0 18px;text-align:center;"">Sólo falta que actives tu cuenta para poder ingresar.</p>
+            <p style=""margin:0 0 18px;text-align:center;""><a href=""{enlaceHtml}"" style=""display:inline-block;background:#111111;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:700;letter-spacing:0.08em;"">ACTIVAR CUENTA</a></p>
+            <p style=""margin:0;text-align:center;font-size:13px;color:#555555;"">El enlace vence en 48 horas. Si no fuiste tú, ignora este correo.</p>")),
+
+            PlantillaCorreo.PedidoListoRecogerCliente => (
+                "Tu pedido {numeroPedido} está listo para recoger",
+                Envolver(@"
+            <p style=""margin:0 0 12px;text-align:center;""><strong>{cliente}</strong>, ya puedes recoger tu pedido.</p>
+            <p style=""margin:0 0 18px;text-align:center;"">La tienda <strong>{nombreTienda}</strong> lo dejó listo en <strong>{punto}</strong>.</p>
+            <p style=""margin:0 0 18px;text-align:center;background:#efefef;padding:10px 12px;font-weight:700;letter-spacing:0.08em;"">PEDIDO {numeroPedido}</p>
+            <p style=""margin:0;text-align:center;"">{mensaje}</p>")),
+
             _ => (
                 "Notificación",
                 Envolver("<p style=\"margin:0;text-align:center;\">Tienes una nueva notificación.</p>"))

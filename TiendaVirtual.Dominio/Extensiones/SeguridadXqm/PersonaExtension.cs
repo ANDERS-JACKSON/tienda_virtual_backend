@@ -23,7 +23,9 @@ namespace TiendaVirtual.Dominio.Extensiones.SeguridadXqm
             // intentaría reutilizar (o chocar con) la fila de otra persona.
             persona.PersonaId = Guid.NewGuid();
             persona.TipoDocumento = (TipoDocumentoIdentidad)dto.TipoDocumento.Id;
-            persona.NumeroDocumento = dto.NumeroDocumento.Normalizar();
+            persona.NumeroDocumento = string.IsNullOrWhiteSpace(dto.NumeroDocumento)
+                ? null
+                : dto.NumeroDocumento.Normalizar();
             persona.ApellidoPaterno = dto.ApellidoPaterno?.Normalizar_null();
             persona.ApellidoMaterno = dto.ApellidoMaterno?.Normalizar_null();
             persona.Nombres = dto.Nombres.Normalizar();

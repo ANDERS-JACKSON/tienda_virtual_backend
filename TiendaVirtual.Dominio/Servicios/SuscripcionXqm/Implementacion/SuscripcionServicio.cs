@@ -217,6 +217,12 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 var diasRestantes = finAcceso.HasValue && finAcceso > now
                     ? (int)(finAcceso.Value - now).TotalDays
                     : 0;
+                var diasCobrados = cotizacion.MotivoCobro == TipoMotivoPagoSuscripcion.UpgradeProrrateo
+                    && sus.PeriodoFin.HasValue
+                    ? (int)Math.Ceiling(SuscripcionBeneficiosHelper
+                        .DiasProrrateoUpgrade(sus.PeriodoFin.Value, sus.Plan.Periodo, now)
+                        .DiasCobrados)
+                    : diasRestantes;
                 var precioNuevo = SuscripcionBeneficiosHelper.PrecioPorPeriodo(nuevoPlan, null, sus.Cupon);
 
                 return ResultadoOperacion<CotizacionCambioPlanDto>.SetExito(new CotizacionCambioPlanDto
@@ -236,7 +242,7 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                     PrecioNuevo = precioNuevo,
                     TerminaPrueba = cotizacion.MotivoCobro == TipoMotivoPagoSuscripcion.UpgradeDesdePrueba,
                     DiasRestantes = diasRestantes,
-                    Resumen = ResumenCambio(sus, nuevoPlan, cotizacion, precioNuevo, diasRestantes),
+                    Resumen = ResumenCambio(sus, nuevoPlan, cotizacion, precioNuevo, diasCobrados),
                     ProductosEnUso = enUso,
                     MaxProductosNuevo = nuevoPlan.MaxProductos,
                     RequiereSeleccionProductos = excedeCupo,
@@ -653,7 +659,7 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                     $"Tu prueba gratis termina al confirmar el pago. Pagas {monto} y el plan {nuevoPlan.Nombre} " +
                     "queda activo por un periodo completo desde hoy.",
                 TipoMotivoPagoSuscripcion.UpgradeProrrateo =>
-                    $"Pagas solo la diferencia por los {diasRestantes} días que quedan de tu periodo: {monto}. " +
+                    $"Pagas solo la diferencia de precio por los {diasRestantes} días de tu ciclo actual: {monto}. " +
                     $"Tu fecha de renovación no cambia; desde entonces pagarás {precio} por periodo.",
                 _ when sus.Estado == TipoEstadoSuscripcion.PendientePago =>
                     $"El plan cambia ahora. Al completar tu pago pendiente pagarás {precio} por periodo.",

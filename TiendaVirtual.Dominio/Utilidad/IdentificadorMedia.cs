@@ -7,9 +7,10 @@ using System.Text.RegularExpressions;
 namespace TiendaVirtual.Dominio.Utilidad
 {
     /// <summary>
-    /// Valida los identificadores de imagen/archivo que el cliente intenta persistir.
-    /// Acepta public_id de Cloudinary o URL https de res.cloudinary.com.
-    /// Rechaza javascript:/data:/http plano y cualquier host ajeno.
+    /// Valida la ruta que el cliente intenta persistir.
+    /// Acepta una ruta relativa generada por el API (productos/…, patrones/….pdf,
+    /// privado/kyc/….jpg) y, por datos viejos, una URL https de res.cloudinary.com.
+    /// Rechaza javascript:, data: y cualquier otro host.
     /// </summary>
     public static class IdentificadorMedia
     {
@@ -57,49 +58,74 @@ namespace TiendaVirtual.Dominio.Utilidad
             string.IsNullOrWhiteSpace(valor) || EsValido(valor);
 
         /// <summary>
-        /// URL https para un &lt;img&gt; de correo. public_id → Cloudinary; URL https se deja igual.
-        /// Null si no hay identificador válido o falta el cloud.
+        /// URL absoluta para un &lt;img&gt; de correo.
+        /// Ruta sin extensión → {base}/media/{ruta}-sm.webp.
+        /// Ruta con extensión pública → {base}/media/{ruta}.
+        /// privado/ no se publica en el correo. Una URL https de Cloudinary se deja igual.
         /// </summary>
-        public static string? UrlEntregaImagen(string? identificador, string? cloudName, int lado = 128)
+        public static string? UrlEntregaImagen(string? identificador, string? basePublica, int lado = 128)
         {
             if (string.IsNullOrWhiteSpace(identificador) || !EsValido(identificador))
                 return null;
 
-            var v = identificador.Trim();
+            var v = identificador.Trim().TrimStart('/');
             if (v.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 return v;
-
-            if (string.IsNullOrWhiteSpace(cloudName))
+            if (v.StartsWith("privado/", StringComparison.OrdinalIgnoreCase))
                 return null;
 
-            var cloud = cloudName.Trim();
-            if (cloud.Length == 0 || cloud.IndexOfAny(['/', '\\', ' ', '<', '>', '"']) >= 0)
+            var baseUrl = NormalizarBasePublica(basePublica);
+            if (baseUrl == null)
                 return null;
 
-            var px = lado < 32 ? 32 : (lado > 800 ? 800 : lado);
-            return $"https://res.cloudinary.com/{cloud}/image/upload/w_{px},h_{px},c_fill,q_auto,f_auto/{v}";
+            _ = lado;
+            if (TieneExtension(v))
+                return $"{baseUrl}/media/{v}";
+
+            return $"{baseUrl}/media/{v}-sm.webp";
         }
 
         /// <summary>
-        /// URL https para un PDF de patrón (raw/upload). Null si falta cloud o el id no es válido.
+        /// URL absoluta de un PDF de patrón. Null si la ruta es privada o falta la base pública.
         /// </summary>
-        public static string? UrlEntregaArchivo(string? identificador, string? cloudName)
+        public static string? UrlEntregaArchivo(string? identificador, string? basePublica)
         {
             if (string.IsNullOrWhiteSpace(identificador) || !EsValido(identificador))
                 return null;
 
-            var v = identificador.Trim();
+            var v = identificador.Trim().TrimStart('/');
             if (v.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 return v;
-
-            if (string.IsNullOrWhiteSpace(cloudName))
+            if (v.StartsWith("privado/", StringComparison.OrdinalIgnoreCase))
                 return null;
 
-            var cloud = cloudName.Trim();
-            if (cloud.Length == 0 || cloud.IndexOfAny(['/', '\\', ' ', '<', '>', '"']) >= 0)
+            var baseUrl = NormalizarBasePublica(basePublica);
+            if (baseUrl == null)
                 return null;
 
-            return $"https://res.cloudinary.com/{cloud}/raw/upload/{v}";
+            return $"{baseUrl}/media/{v}";
+        }
+
+        private static bool TieneExtension(string ruta)
+        {
+            var nombre = ruta.Split('/').LastOrDefault() ?? ruta;
+            return nombre.Contains('.', StringComparison.Ordinal);
+        }
+
+        private static string? NormalizarBasePublica(string? basePublica)
+        {
+            if (string.IsNullOrWhiteSpace(basePublica))
+                return null;
+
+            var b = basePublica.Trim().TrimEnd('/');
+            if (!Uri.TryCreate(b, UriKind.Absolute, out var uri))
+                return null;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+                return null;
+            if (!string.IsNullOrEmpty(uri.UserInfo))
+                return null;
+
+            return b;
         }
 
         public static bool ListaValida(IEnumerable<string>? items) =>

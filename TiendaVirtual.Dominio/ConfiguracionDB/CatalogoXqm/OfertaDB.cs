@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System;
 using System.Collections.Generic;
@@ -23,6 +23,12 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.CatalogoXqm
                 .HasColumnName("producto_id")
                 .IsRequired();
 
+            builder.Property(e => e.Alcance)
+                .HasColumnName("alcance")
+                .HasMaxLength(15)
+                .IsRequired()
+                .HasDefaultValue(Oferta.AlcanceProducto);
+
             builder.Property(e => e.Nombre)
                 .HasColumnName("nombre")
                 .HasMaxLength(100);
@@ -45,6 +51,7 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.CatalogoXqm
                 .HasColumnName("activa");
 
             builder.HasIndex(e => e.ProductoId).HasDatabaseName("idx_oferta_producto");
+            builder.HasIndex(e => e.Alcance).HasDatabaseName("idx_oferta_alcance");
             builder.HasIndex(e => new { e.ProductoId, e.Activa, e.FechaInicio, e.FechaFin })
                 .HasDatabaseName("idx_oferta_activa_vigente");
 

@@ -25,6 +25,10 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm
         Task<ResultadoOperacion<RegistroRespuestaDto>> RegistrarAdministradorAsync(
             RegistroAdministradorDto dto, string? direccionIp, string? agenteUsuario);
 
+        Task<ResultadoOperacion<ActivacionCuentaRespuestaDto>> ActivarCuentaAsync(string token);
+
+        Task<ResultadoOperacion<string>> ReenviarActivacionAsync(string correo);
+
         Task<ResultadoOperacion<TokenRespuestaDto>> RefrescarTokenAsync(
             string refreshToken, string? direccionIp, string? agenteUsuario);
 

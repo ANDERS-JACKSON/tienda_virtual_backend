@@ -35,8 +35,30 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
         }
 
         /// <summary>
-        /// Diferencia de precio por los días que quedan del periodo pagado.
-        /// La duración del ciclo se toma del calendario real que termina en <paramref name="periodoFin"/>.
+        /// Días del ciclo de facturación (mes o año del plan) y días que se cobran al subir de plan.
+        /// Si <paramref name="periodoFin"/> quedó más lejos que un ciclo (p. ej. un año en un plan mensual),
+        /// solo se cobra la fracción de un ciclo: nunca más que la diferencia de un periodo.
+        /// </summary>
+        public static (decimal DiasCiclo, decimal DiasCobrados) DiasProrrateoUpgrade(
+            DateTime periodoFin,
+            TipoPeriodoPlan periodoActual,
+            DateTime now)
+        {
+            var meses = MesesPorPeriodo(periodoActual);
+            var diasCiclo = (decimal)(periodoFin - periodoFin.AddMonths(-meses)).TotalDays;
+            if (diasCiclo < 1m)
+                diasCiclo = meses * 30m;
+
+            var diasRestantes = (decimal)(periodoFin - now).TotalDays;
+            if (diasRestantes <= 0m)
+                return (diasCiclo, 0m);
+
+            var diasCobrados = diasRestantes > diasCiclo ? diasCiclo : diasRestantes;
+            return (diasCiclo, diasCobrados);
+        }
+
+        /// <summary>
+        /// Diferencia de precio por los días cobrables del ciclo actual.
         /// </summary>
         public static decimal CalcularProrrateoUpgrade(
             decimal precioActual,
@@ -48,10 +70,11 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
             if (precioNuevo <= precioActual || periodoFin <= now)
                 return 0m;
 
-            var inicioCiclo = periodoFin.AddMonths(-MesesPorPeriodo(periodoActual));
-            var diasCiclo = (decimal)(periodoFin - inicioCiclo).TotalDays;
-            var diasRestantes = (decimal)(periodoFin - now).TotalDays;
-            var monto = (precioNuevo - precioActual) * diasRestantes / diasCiclo;
+            var (diasCiclo, diasCobrados) = DiasProrrateoUpgrade(periodoFin, periodoActual, now);
+            if (diasCobrados <= 0m)
+                return 0m;
+
+            var monto = (precioNuevo - precioActual) * diasCobrados / diasCiclo;
             return Math.Round(monto, 2, MidpointRounding.AwayFromZero);
         }
 

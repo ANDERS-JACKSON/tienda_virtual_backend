@@ -4,6 +4,7 @@ using TiendaVirtual.Comun.Enumeracion;
 using TiendaVirtual.Dominio.Modelo.SeguridadXqm;
 using TiendaVirtual.Dominio.Servicios.Sistema;
 using TiendaVirtual.Dominio.Servicios.SoporteXqm;
+using TiendaVirtual.Dominio.Utilidad;
 using TiendaVirtual.Intercambio;
 using TiendaVirtual.Intercambio.Dto.SeguridadXqm;
 using TiendaVirtual.Intercambio.Dto.Sistema;
@@ -139,6 +140,117 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
         }
 
+        public async Task<ResultadoOperacion<UsuarioAdminDetalleDto>> CrearAsync(CrearUsuarioAdminDto dto)
+        {
+            try
+            {
+                if (dto == null)
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("Datos requeridos.");
+
+                var correo = dto.Correo?.Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(correo))
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("El correo es obligatorio.");
+                if (await _context.Usuarios.AnyAsync(u => u.Correo == correo))
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("Ya existe una cuenta con este correo.");
+
+                var clave = ContrasenaValidador.Validar(dto.Contrasena);
+                if (!clave.Exito)
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(clave.Mensaje);
+
+                var nombres = dto.Nombres?.Trim();
+                var apellido = dto.ApellidoPaterno?.Trim();
+                if (string.IsNullOrWhiteSpace(nombres) || string.IsNullOrWhiteSpace(apellido))
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("Nombres y apellido paterno son obligatorios.");
+
+                TipoDocumentoIdentidad tipoDoc = TipoDocumentoIdentidad.DNI;
+                if (dto.TipoDocumento != null && Enum.IsDefined(typeof(TipoDocumentoIdentidad), dto.TipoDocumento.Id))
+                    tipoDoc = (TipoDocumentoIdentidad)dto.TipoDocumento.Id;
+
+                var nroDoc = string.IsNullOrWhiteSpace(dto.NumeroDocumento) ? null : dto.NumeroDocumento.Trim();
+                if (!string.IsNullOrWhiteSpace(nroDoc))
+                {
+                    var existeDoc = await _context.Personas.AnyAsync(p =>
+                        p.TipoDocumento == tipoDoc && p.NumeroDocumento == nroDoc);
+                    if (existeDoc)
+                        return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(
+                            "Ya existe una persona registrada con este documento.");
+                }
+
+                var rolesPedidos = (dto.Roles ?? new List<string>())
+                    .Select(r => r.Trim().ToUpperInvariant())
+                    .Where(r => r.Length > 0)
+                    .Distinct()
+                    .ToList();
+                if (rolesPedidos.Count == 0)
+                    rolesPedidos.Add("CLIENTE");
+
+                var nombresValidos = Enum.GetValues<TipoRol>().Select(r => r.GetDescription()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (rolesPedidos.Any(r => !nombresValidos.Contains(r)))
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(
+                        "Roles válidos: ADMIN, CLIENTE, VENDEDOR, VERIFICADOR.");
+
+                var rolesDb = await _context.Roles.AsNoTracking().ToListAsync();
+                var rolIds = rolesDb
+                    .Where(r => rolesPedidos.Contains(r.Nombre.ToUpperInvariant()))
+                    .Select(r => r.RolId)
+                    .ToList();
+                if (rolIds.Count == 0)
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("No se encontraron los roles indicados.");
+
+                var persona = new Persona
+                {
+                    PersonaId = Guid.NewGuid(),
+                    Nombres = nombres,
+                    ApellidoPaterno = apellido,
+                    ApellidoMaterno = string.IsNullOrWhiteSpace(dto.ApellidoMaterno) ? null : dto.ApellidoMaterno.Trim(),
+                    Telefono = string.IsNullOrWhiteSpace(dto.Telefono) ? null : dto.Telefono.Trim(),
+                    TipoDocumento = tipoDoc,
+                    NumeroDocumento = nroDoc,
+                    CorreoElectronico = correo
+                };
+                var validacionPersona = persona.Validar();
+                if (!validacionPersona.Exito)
+                    return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(validacionPersona.Mensaje);
+
+                _context.Personas.Add(persona);
+                await _context.SaveChangesAsync();
+
+                var usuario = new Usuario
+                {
+                    UsuarioId = Guid.NewGuid(),
+                    PersonaId = persona.PersonaId,
+                    Correo = correo,
+                    Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.Contrasena),
+                    CorreoConfirmado = true,
+                    ForzarCambioClave = false,
+                    Estado = dto.Activo ? TipoEstadoUsuario.Activo : TipoEstadoUsuario.Suspendido,
+                    FechaAlta = DateTime.UtcNow,
+                    FechaAceptacionTerminos = DateTime.UtcNow,
+                    VersionPoliticas = PoliticasConsentimiento.VersionVigente
+                };
+                _context.Usuarios.Add(usuario);
+                await _context.SaveChangesAsync();
+
+                foreach (var rolId in rolIds)
+                {
+                    _context.UsuarioRoles.Add(new UsuarioRol
+                    {
+                        UsuarioId = usuario.UsuarioId,
+                        RolId = rolId
+                    });
+                }
+                await _context.SaveChangesAsync();
+                await _auditoria.RegistrarAsync("usuario.crear", usuario.UsuarioId, null, correo);
+
+                return await ObtenerDetalleAsync(usuario.UsuarioId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error en UsuarioAdminServicio.CrearAsync");
+                return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
+        }
+
         public async Task<ResultadoOperacion<bool>> ActivarAsync(Guid usuarioId)
         {
             try
@@ -159,11 +271,14 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
         }
 
-        public async Task<ResultadoOperacion<bool>> DesactivarAsync(Guid usuarioId)
+        public async Task<ResultadoOperacion<bool>> DesactivarAsync(Guid usuarioId, Guid adminActualId)
         {
             using var trx = await _context.Database.BeginTransactionAsync();
             try
             {
+                if (usuarioId == adminActualId)
+                    return ResultadoOperacion<bool>.SetError("No puedes desactivar tu propia cuenta.");
+
                 var u = await _context.Usuarios
                     .Include(x => x.UsuarioRoles).ThenInclude(ur => ur.Rol)
                     .FirstOrDefaultAsync(x => x.UsuarioId == usuarioId);

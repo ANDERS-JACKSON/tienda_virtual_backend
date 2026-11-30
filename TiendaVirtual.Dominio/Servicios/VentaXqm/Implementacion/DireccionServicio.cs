@@ -103,7 +103,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     PersonaId = personaId.Value,
                     Etiqueta = dto.Etiqueta?.Trim(),
                     NombreReceptor = dto.NombreReceptor!.Trim(),
-                    DniReceptor = dto.DniReceptor!.Trim(),
+                    DniReceptor = string.IsNullOrWhiteSpace(dto.DniReceptor) ? null : dto.DniReceptor.Trim(),
                     Telefono = dto.Telefono?.Trim(),
                     DistritoId = ubicacion.DistritoId,
                     Departamento = ubicacion.Departamento,
@@ -163,7 +163,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 d.Etiqueta = dto.Etiqueta?.Trim();
                 d.NombreReceptor = dto.NombreReceptor!.Trim();
-                d.DniReceptor = dto.DniReceptor!.Trim();
+                d.DniReceptor = string.IsNullOrWhiteSpace(dto.DniReceptor) ? null : dto.DniReceptor.Trim();
                 d.Telefono = dto.Telefono?.Trim();
                 d.DistritoId = ubicacion.DistritoId;
                 d.Departamento = ubicacion.Departamento;
@@ -282,7 +282,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 && !Regex.IsMatch(dto.Etiqueta, @"^[\p{L}\d][\p{L}\d\s'.\-]{0,48}$"))
                 return "La etiqueta solo puede tener letras y números.";
 
-            if (dto.Referencia != null && (dto.Referencia.Length < 3 || !Regex.IsMatch(dto.Referencia, @"\p{L}")))
+            if (string.IsNullOrWhiteSpace(dto.Referencia) || dto.Referencia.Length < 3 || !Regex.IsMatch(dto.Referencia, @"\p{L}"))
                 return "Escribe una referencia más clara.";
 
             return null;
@@ -295,7 +295,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
             var persona = await _context.Personas.AsNoTracking()
                 .Where(p => p.PersonaId == personaId)
-                .Select(p => new { p.Nombres, p.ApellidoPaterno, p.ApellidoMaterno, p.NumeroDocumento })
+                .Select(p => new { p.Nombres, p.ApellidoPaterno, p.ApellidoMaterno, p.NumeroDocumento, p.Telefono })
                 .FirstOrDefaultAsync();
             if (persona == null)
                 return "No encontramos los datos de tu cuenta.";
@@ -309,8 +309,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             if (string.IsNullOrWhiteSpace(dto.DniReceptor))
                 dto.DniReceptor = new string((persona.NumeroDocumento ?? string.Empty).Where(char.IsDigit).ToArray());
 
-            if (string.IsNullOrWhiteSpace(dto.NombreReceptor) || string.IsNullOrWhiteSpace(dto.DniReceptor))
-                return "Completa tu nombre y documento en tu cuenta antes de guardar una dirección.";
+            if (string.IsNullOrWhiteSpace(dto.Telefono))
+                dto.Telefono = persona.Telefono;
+
+            if (string.IsNullOrWhiteSpace(dto.NombreReceptor))
+                return "Completa tu nombre en tu cuenta antes de guardar una dirección.";
 
             return null;
         }

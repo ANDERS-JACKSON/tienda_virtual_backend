@@ -733,6 +733,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     Fecha = s.Orden.Fecha,
                     TotalItems = s.Items.Sum(i => i.Cantidad),
                     MetodoEnvio = s.MetodoEnvio?.Nombre,
+                    ModalidadEntrega = s.Orden.ModalidadEntrega,
                     CodigoSeguimiento = s.Envios.OrderByDescending(e => e.EnvioId).FirstOrDefault()?.NumeroSeguimiento
                 }).ToList();
 
@@ -783,6 +784,14 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 var envio = suborden.Envios.OrderByDescending(e => e.EnvioId).FirstOrDefault();
 
                 var direccion = DeserializarDireccion(suborden.Orden.DireccionEnvio);
+                if (string.IsNullOrWhiteSpace(direccion.ModalidadEntrega))
+                    direccion.ModalidadEntrega = suborden.Orden.ModalidadEntrega;
+                if (string.IsNullOrWhiteSpace(direccion.PuntoRecojoNombre))
+                    direccion.PuntoRecojoNombre = suborden.Orden.PuntoRecojoNombre;
+                if (string.IsNullOrWhiteSpace(direccion.HorarioRecojo))
+                    direccion.HorarioRecojo = suborden.Orden.PuntoRecojoHorario;
+                if (string.IsNullOrWhiteSpace(direccion.HorarioNota))
+                    direccion.HorarioNota = suborden.Orden.HorarioRecojoNota;
 
                 var detalle = new PedidoVendedorDetalleDto
                 {
@@ -803,11 +812,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     FechaEntrega = suborden.FechaEntrega,
                     TotalItems = suborden.Items.Sum(i => i.Cantidad),
                     MetodoEnvio = suborden.MetodoEnvio?.Nombre,
+                    ModalidadEntrega = suborden.Orden.ModalidadEntrega,
                     MetodoEnvioCodigo = suborden.MetodoEnvio?.Codigo,
                     MetodoEnvioDescripcion = suborden.MetodoEnvio?.Descripcion,
                     MetodoEnvioTiempoEstimadoDias = suborden.MetodoEnvio?.TiempoEstimadoDias,
                     CodigoSeguimiento = envio?.NumeroSeguimiento,
                     DireccionEnvio = direccion,
+                    Notas = suborden.Orden.Notas,
                     Envio = envio?.ToDto(),
                     Items = suborden.Items
                         .OrderBy(i => i.ItemOrdenId)
@@ -941,9 +952,6 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 var comision = await _context.Subordenes
                     .Where(s => s.VendedorId == vendedorId)
                     .SumAsync(s => (decimal?)s.MontoComision) ?? 0;
-                var reclamos = await _context.Reclamos
-                    .CountAsync(r => r.Suborden.VendedorId == vendedorId &&
-                        (r.Estado == TipoEstadoReclamo.Abierto || r.Estado == TipoEstadoReclamo.EnRevision));
                 var ultimaVenta = await _context.Subordenes
                     .Where(s => s.VendedorId == vendedorId)
                     .OrderByDescending(s => s.SubordenId)
@@ -975,7 +983,6 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     VendePatrones = v.VendePatrones,
                     MontoVendidoTotal = montoVendido,
                     ComisionGenerada = comision,
-                    ReclamosAbiertos = reclamos,
                     FechaUltimaVenta = ultimaVenta
                 });
             }

@@ -27,8 +27,7 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.SeguridadXqm
 
             builder.Property(e => e.NumeroDocumento)
                 .HasColumnName("numero_documento")
-                .HasMaxLength(20)
-                .IsRequired();
+                .HasMaxLength(20);
 
             builder.Property(e => e.ApellidoPaterno)
                 .HasColumnName("apellido_paterno")
@@ -64,7 +63,9 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.SeguridadXqm
                 .HasDatabaseName("idx_persona_numero_documento");
 
             builder.HasIndex(e => new { e.TipoDocumento, e.NumeroDocumento })
-                .IsUnique().HasDatabaseName("uq_persona_tipo_numero");
+                .IsUnique()
+                .HasFilter("numero_documento IS NOT NULL")
+                .HasDatabaseName("uq_persona_tipo_numero");
         }
     }
 }

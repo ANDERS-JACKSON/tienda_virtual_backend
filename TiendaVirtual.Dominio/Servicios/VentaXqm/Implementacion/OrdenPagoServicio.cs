@@ -34,7 +34,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         private readonly IzipayOpciones _izipay;
         private readonly MercadoPagoOpciones _mercadoPago;
         private readonly IHostEnvironment _env;
-        private readonly string? _cloudinaryCloudName;
+        private readonly string? _urlPublicaMedia;
 
         public OrdenPagoServicio(
             TiendaVirtualDbContext context,
@@ -58,7 +58,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             _izipay = izipay.Value;
             _mercadoPago = mercadoPago.Value;
             _env = env;
-            _cloudinaryCloudName = configuration["Cloudinary:CloudName"];
+            _urlPublicaMedia = configuration["Media:UrlPublica"];
             _logger = logger;
         }
 
@@ -120,6 +120,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         NombreReceptor = dto.NombreReceptor,
                         DniReceptor = dto.DniReceptor,
                         TelefonoReceptor = dto.TelefonoReceptor,
+                        ModalidadEntrega = dto.ModalidadEntrega,
+                        PuntoRecojoId = dto.PuntoRecojoId,
+                        HorarioRecojoNota = dto.HorarioRecojoNota,
+                        MetodoEnvioId = dto.MetodoEnvioId,
+                        Notas = dto.Notas,
                     });
 
                 if (!creada.Exito || creada.Datos == null)
@@ -1071,6 +1076,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     .Include(o => o.Cliente).ThenInclude(c => c.Persona)
                     .Include(o => o.Subordenes).ThenInclude(s => s.Vendedor)
                     .Include(o => o.Subordenes).ThenInclude(s => s.Items)
+                    .Include(o => o.Subordenes).ThenInclude(s => s.MetodoEnvio)
                     .Include(o => o.Transacciones)
                     .FirstOrDefaultAsync(o => o.OrdenId == ordenId);
 
@@ -1199,20 +1205,46 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             var hayFisico = itemsLista.Any(i => i.TipoProducto != TipoProducto.Patron);
             var tieneDireccion = direccion != null && !string.IsNullOrWhiteSpace(direccion.Direccion);
 
-            if (hayFisico && tieneDireccion)
+            var esRecojo = string.Equals(orden.ModalidadEntrega, "recojo", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(direccion?.ModalidadEntrega, "recojo", StringComparison.OrdinalIgnoreCase);
+
+            if (hayFisico && esRecojo)
+            {
+                var punto = orden.PuntoRecojoNombre ?? direccion?.PuntoRecojoNombre;
+                var dirPunto = orden.PuntoRecojoDireccion ?? direccion?.Direccion;
+                var horario = orden.PuntoRecojoHorario ?? direccion?.HorarioRecojo;
+                var nota = orden.HorarioRecojoNota ?? direccion?.HorarioNota;
+                var digital = hayPatron
+                    ? "El patrón digital va al correo y se descarga en Mis compras. "
+                    : "";
+                html.Append(Bloque("Recojo en punto",
+                    Fila("Tipo:", digital + "Retiro en punto. Gratis.") +
+                    Fila("Punto:", punto) +
+                    Fila("Dirección:", dirPunto) +
+                    Fila("Horario:", horario) +
+                    Fila("Tu horario:", nota) +
+                    Fila("A nombre de:", direccion?.NombreReceptor) +
+                    Fila("Notas:", orden.Notas)));
+            }
+            else if (hayFisico && tieneDireccion)
             {
                 var localidad = string.Join(" - ", new[] { direccion!.Distrito, direccion.Provincia, direccion.Departamento }
                     .Where(s => !string.IsNullOrWhiteSpace(s)));
+                var metodo = orden.Subordenes
+                    .Select(s => s.MetodoEnvio?.Nombre)
+                    .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
                 var tipoEnvio = hayPatron
-                    ? "El patrón digital va al correo y se descarga en Mis compras; lo demás se retira en agencia."
-                    : "Agencia. El envío se paga al recoger.";
+                    ? "El patrón digital va al correo y se descarga en Mis compras. El resto se envía a domicilio."
+                    : (string.IsNullOrWhiteSpace(metodo) ? "Envío a domicilio." : metodo);
                 html.Append(Bloque("Envío a domicilio",
-                    Fila("Tipo envío:", tipoEnvio) +
+                    Fila("Método:", tipoEnvio) +
+                    Fila("Costo:", "Se paga en la agencia al recoger.") +
                     Fila("A nombre de:", direccion.NombreReceptor) +
                     Fila("Documento:", direccion.DniReceptor) +
                     Fila("Localidad:", localidad) +
                     Fila("Dirección:", direccion.Direccion) +
-                    Fila("Obs.:", direccion.Referencia)));
+                    Fila("Obs.:", direccion.Referencia) +
+                    Fila("Notas:", orden.Notas)));
             }
             else if (!hayFisico)
             {
@@ -1227,7 +1259,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var variante = string.IsNullOrWhiteSpace(item.NombreVariante)
                     ? ""
                     : $" · {WebUtility.HtmlEncode(item.NombreVariante)}";
-                var urlImg = IdentificadorMedia.UrlEntregaImagen(item.ImagenUrl, _cloudinaryCloudName);
+                var urlImg = IdentificadorMedia.UrlEntregaImagen(item.ImagenUrl, _urlPublicaMedia);
                 html.Append("<tr>");
                 html.Append("<td style=\"padding:12px 8px 12px 12px;border-top:1px solid #eeeeee;width:72px;vertical-align:top;\">");
                 if (urlImg != null)
@@ -1246,7 +1278,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     .Append("<br><span style=\"color:#777777;\">").Append(item.Cantidad).Append(" uni.</span>");
                 if (item.TipoProducto == TipoProducto.Patron)
                 {
-                    var urlPdf = IdentificadorMedia.UrlEntregaArchivo(item.ArchivoPatronUrl, _cloudinaryCloudName);
+                    var urlPdf = IdentificadorMedia.UrlEntregaArchivo(item.ArchivoPatronUrl, _urlPublicaMedia);
                     if (urlPdf != null)
                     {
                         html.Append("<br><a href=\"").Append(WebUtility.HtmlEncode(urlPdf))

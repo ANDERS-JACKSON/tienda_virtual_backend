@@ -32,6 +32,12 @@ namespace TiendaVirtual.Dominio.Modelo.CatalogoXqm
 
         [MaxLength(150)]
         public string? DescripcionCorta { get; set; }
+
+        [MaxLength(160)]
+        public string? MetaTitulo { get; set; }
+
+        [MaxLength(300)]
+        public string? MetaDescripcion { get; set; }
         public string? Material { get; set; }
         public string? Dimensiones { get; set; }
         public bool TieneVariantes { get; set; }
@@ -62,6 +68,7 @@ namespace TiendaVirtual.Dominio.Modelo.CatalogoXqm
         public virtual ICollection<Favorito> Favoritos { get; set; } = new List<Favorito>();
         public virtual ICollection<ResenaProducto> Resenas { get; set; } = new List<ResenaProducto>();
         public virtual ProductoDestacado? Destacado { get; set; }
+        public virtual ICollection<ProductoAtributoValor> AtributosValor { get; set; } = new List<ProductoAtributoValor>();
 
         public ResultadoOperacion<bool> Validar()
         {

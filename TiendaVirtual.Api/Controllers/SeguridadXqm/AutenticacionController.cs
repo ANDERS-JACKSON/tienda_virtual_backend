@@ -139,6 +139,26 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
             return resultado.Exito ? Ok(resultado) : BadRequest(resultado);
         }
 
+        [HttpPost("activar")]
+        [AllowAnonymous]
+        [EnableRateLimiting("registro")]
+        public async Task<ActionResult<ResultadoOperacion<ActivacionCuentaRespuestaDto>>> Activar(
+            [FromBody] ActivarCuentaDto dto)
+        {
+            var resultado = await _servicio.ActivarCuentaAsync(dto?.Token ?? string.Empty);
+            return resultado.Exito ? Ok(resultado) : BadRequest(resultado);
+        }
+
+        [HttpPost("activacion/reenviar")]
+        [AllowAnonymous]
+        [EnableRateLimiting("codigos")]
+        public async Task<ActionResult<ResultadoOperacion<string>>> ReenviarActivacion(
+            [FromBody] ReenviarActivacionDto dto)
+        {
+            var resultado = await _servicio.ReenviarActivacionAsync(dto?.Correo ?? string.Empty);
+            return Ok(resultado);
+        }
+
         [HttpPost("registrar-vendedor")]
         [AllowAnonymous]
         [EnableRateLimiting("registro")]

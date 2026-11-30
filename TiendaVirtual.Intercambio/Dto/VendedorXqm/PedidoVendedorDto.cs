@@ -20,6 +20,7 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public DateTime Fecha { get; set; }
         public int TotalItems { get; set; }
         public string? MetodoEnvio { get; set; }
+        public string? ModalidadEntrega { get; set; }
         public string? CodigoSeguimiento { get; set; }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 using System.Linq;
@@ -246,6 +246,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (errorMin != null)
                     return ResultadoOperacion<CarritoDto>.SetError(errorMin);
 
+                var errorUsuario = await ValidarLimiteDelClienteAsync(cupon, usuarioId);
+                if (errorUsuario != null)
+                    return ResultadoOperacion<CarritoDto>.SetError(errorUsuario);
+
                 carrito.CuponPedidoId = cupon.CuponPedidoId;
                 carrito.FechaActualizacion = ahora;
                 await _context.SaveChangesAsync();
@@ -297,6 +301,8 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 var error = CuponPedidoUtil.ValidarDisponibilidad(cupon, DateTime.UtcNow)
                     ?? CuponPedidoUtil.ValidarMontoMinimo(cupon, dto.Subtotal);
+                if (error == null && cupon.LimitePorUsuario is > 0)
+                    error = "Inicia sesión para usar este cupón.";
                 if (error != null)
                     return ResultadoOperacion<RevisionCuponCarritoDto>.SetError(error);
 
@@ -341,6 +347,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var productosIds = variantes.Select(v => v.ProductoId).Distinct().ToList();
                 var now = DateTime.UtcNow;
                 var ofertas = await _context.Ofertas.AsNoTracking()
+                    .Include(o => o.VariantesEnlazadas)
                     .Where(o => productosIds.Contains(o.ProductoId)
                                 && o.Activa
                                 && o.FechaInicio <= now
@@ -374,7 +381,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         continue;
 
                     var producto = variante.Producto;
-                    var oferta = ofertas.FirstOrDefault(o => o.ProductoId == producto.ProductoId);
+                    var oferta = PrecioOfertaUtil.Elegir(
+                        ofertas.Where(o => o.ProductoId == producto.ProductoId),
+                        variante.VarianteId,
+                        now);
                     var totalActivas = conteoVariantesActivas.TryGetValue(producto.ProductoId, out var c) ? c : 0;
                     var precioCalc = PrecioOfertaUtil.Calcular(
                         variante.Precio, oferta, totalActivas <= 1);
@@ -522,7 +532,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             var normalizado = codigo.Trim().ToUpperInvariant();
             var cupon = await _context.CuponesPedido.AsNoTracking()
                 .FirstOrDefaultAsync(c => c.Codigo == normalizado);
-            if (cupon == null || cupon.RequiereAutenticacion)
+            if (cupon == null || cupon.RequiereAutenticacion || cupon.LimitePorUsuario is > 0)
                 return (0m, null);
 
             var error = CuponPedidoUtil.ValidarDisponibilidad(cupon, DateTime.UtcNow)
@@ -606,7 +616,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
             var carritoMeta = await _context.Carritos.AsNoTracking()
                 .Where(c => c.CarritoId == carritoId)
-                .Select(c => new { c.CuponPedidoId })
+                .Select(c => new { c.CuponPedidoId, c.UsuarioId })
                 .FirstOrDefaultAsync();
 
             if (items.Count == 0)
@@ -631,6 +641,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             // Nota: siempre se consulta al momento; si la oferta cambia o termina, el subtotal
             // se recalcula la próxima vez que el cliente consulte el carrito.
             var ofertas = await _context.Ofertas.AsNoTracking()
+                .Include(o => o.VariantesEnlazadas)
                 .Where(o => productosIds.Contains(o.ProductoId)
                             && o.Activa
                             && o.FechaInicio <= now
@@ -663,7 +674,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             var itemsDto = items.Select(i =>
             {
                 var producto = i.Variante.Producto;
-                var oferta = ofertas.FirstOrDefault(o => o.ProductoId == producto.ProductoId);
+                var oferta = PrecioOfertaUtil.Elegir(
+                    ofertas.Where(o => o.ProductoId == producto.ProductoId),
+                    i.Variante.VarianteId,
+                    now);
 
                 // Aplica el porcentaje de la oferta al precio ACTUAL de la variante en carrito.
                 var totalActivas = conteoVariantesActivas.TryGetValue(producto.ProductoId, out var c) ? c : 0;
@@ -749,8 +763,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     var ahora = DateTime.UtcNow;
                     var errorDisp = CuponPedidoUtil.ValidarDisponibilidad(cupon, ahora);
                     var errorMin = CuponPedidoUtil.ValidarMontoMinimo(cupon, subtotal);
+                    var errorUsuario = await ValidarLimiteDelClienteAsync(cupon, carritoMeta?.UsuarioId);
 
-                    if (errorDisp != null || errorMin != null)
+                    if (errorDisp != null || errorMin != null || errorUsuario != null)
                     {
                         if (autoLimpiarCuponInvalido)
                             await LimpiarCuponCarritoAsync(carritoId);
@@ -786,6 +801,21 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 TieneItemsSinStock = itemsDto.Any(i => !i.StockSuficiente),
                 Cupon = cuponDto
             };
+        }
+
+        private async Task<string?> ValidarLimiteDelClienteAsync(CuponPedido cupon, Guid? usuarioId)
+        {
+            if (cupon.LimitePorUsuario is not > 0)
+                return null;
+            if (usuarioId == null)
+                return "Inicia sesión para usar este cupón.";
+
+            var usos = await _context.Ordenes.AsNoTracking().CountAsync(o =>
+                o.CuponPedidoId == cupon.CuponPedidoId
+                && o.ClienteId == usuarioId
+                && o.Estado != TipoEstadoOrden.Cancelada);
+
+            return CuponPedidoUtil.ValidarLimitePorUsuario(cupon, usos);
         }
 
         private async Task LimpiarCuponCarritoAsync(int carritoId)

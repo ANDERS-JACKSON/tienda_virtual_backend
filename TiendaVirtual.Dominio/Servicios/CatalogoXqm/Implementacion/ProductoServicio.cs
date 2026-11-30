@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -41,7 +41,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         // LISTADO Y DETALLE (vendedor)
         // ─────────────────────────────────────────────────────
         public async Task<ResultadoOperacion<PaginacionRespuestaDto<ProductoDto>>> ListarMisProductosAsync(
-            Guid usuarioId, int pagina, int tamanioPagina)
+            Guid usuarioId, int pagina, int tamanioPagina, int? estado = null)
         {
             try
             {
@@ -57,10 +57,14 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .AsSplitQuery()
                     .Include(p => p.Categoria)
                     .Include(p => p.Variantes).ThenInclude(v => v.Stock)
+                    .Include(p => p.Variantes).ThenInclude(v => v.AtributosValor)
                     .Include(p => p.Imagenes)
-                    .Include(p => p.Ofertas)
+                    .Include(p => p.Ofertas).ThenInclude(o => o.VariantesEnlazadas)
                     .AsNoTracking()
                     .Where(p => p.VendedorId == vendedor.VendedorId);
+
+                if (estado is >= 1 and <= 3)
+                    query = query.Where(p => (int)p.Estado == estado.Value);
 
                 var total = await query.CountAsync();
                 var productos = await query
@@ -161,7 +165,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 // Validación de precio
                 if (!dto.TieneVariantes && (dto.PrecioBase == null || dto.PrecioBase <= 0))
                     return ResultadoOperacion<ProductoDto>.SetError(
-                        "Debes indicar un precio base si el producto no tiene variantes.");
+                        "Indica el precio de la variante.");
 
                 if (dto.TieneVariantes && (dto.Variantes == null || dto.Variantes.Count == 0))
                     return ResultadoOperacion<ProductoDto>.SetError(
@@ -195,6 +199,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     Slug = slug,
                     Descripcion = dto.Descripcion,
                     DescripcionCorta = dto.DescripcionCorta,
+                    MetaTitulo = string.IsNullOrWhiteSpace(dto.MetaTitulo) ? null : dto.MetaTitulo.Trim(),
+                    MetaDescripcion = string.IsNullOrWhiteSpace(dto.MetaDescripcion) ? null : dto.MetaDescripcion.Trim(),
                     Material = dto.Material,
                     Dimensiones = dto.Dimensiones,
                     TieneVariantes = dto.TieneVariantes,
@@ -305,6 +311,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 }
 
                 await _context.SaveChangesAsync();
+                await SincronizarPrecioDesdeVariantesAsync(producto.ProductoId);
                 await trx.CommitAsync();
 
                 var completo = await CargarProductoCompletoAsync(producto.ProductoId);
@@ -347,6 +354,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 producto.Nombre = dto.Nombre.Trim();
                 producto.Descripcion = dto.Descripcion;
                 producto.DescripcionCorta = dto.DescripcionCorta;
+                producto.MetaTitulo = string.IsNullOrWhiteSpace(dto.MetaTitulo) ? null : dto.MetaTitulo.Trim();
+                producto.MetaDescripcion = string.IsNullOrWhiteSpace(dto.MetaDescripcion) ? null : dto.MetaDescripcion.Trim();
                 producto.Material = producto.Tipo == TipoProducto.Patron ? null : dto.Material;
                 producto.Dimensiones = producto.Tipo == TipoProducto.Patron ? null : dto.Dimensiones;
                 producto.PrecioBase = dto.PrecioBase ?? producto.PrecioBase;
@@ -508,20 +517,24 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     CantidadReservada = 0,
                     UmbralStockBajo = dto.UmbralStockBajo
                 });
+                await SincronizarAtributosVarianteAsync(variante.VarianteId, producto.CategoriaId, dto.AtributoValorIds);
                 await _context.SaveChangesAsync();
 
                 var activas = await _context.VariantesProducto
                     .CountAsync(v => v.ProductoId == productoId && v.Activa);
                 if (activas >= 2)
-                {
                     producto.TieneVariantes = true;
-                    producto.PrecioBase = null;
+                await SincronizarPrecioDesdeVariantesAsync(productoId);
+                if (activas >= 2)
+                {
                     await _context.SaveChangesAsync();
                 }
 
                 await trx.CommitAsync();
 
-                var conStock = await _context.VariantesProducto.Include(v => v.Stock)
+                var conStock = await _context.VariantesProducto
+                    .Include(v => v.Stock)
+                    .Include(v => v.AtributosValor)
                     .FirstAsync(v => v.VarianteId == variante.VarianteId);
                 return ResultadoOperacion<VarianteProductoDto>.SetExito(conStock.ToDto());
             }
@@ -542,6 +555,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 var variante = await _context.VariantesProducto
                     .Include(v => v.Stock)
                     .Include(v => v.Producto)
+                    .Include(v => v.AtributosValor)
                     .FirstOrDefaultAsync(v => v.VarianteId == varianteId);
                 if (variante == null) return ResultadoOperacion<VarianteProductoDto>.SetError("Variante no encontrada.");
 
@@ -563,8 +577,9 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 variante.Dimensiones = dto.Dimensiones;
                 variante.DescripcionCorta = dto.DescripcionCorta;
                 variante.Activa = dto.Activa;
+                await SincronizarAtributosVarianteAsync(variante.VarianteId, variante.Producto.CategoriaId, dto.AtributoValorIds);
 
-                await _context.SaveChangesAsync();
+                await SincronizarPrecioDesdeVariantesAsync(variante.ProductoId);
                 return ResultadoOperacion<VarianteProductoDto>.SetExito(variante.ToDto());
             }
             catch (Exception ex)
@@ -597,13 +612,10 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .ToListAsync();
 
                 if (restantes.Count <= 1)
-                {
                     producto.TieneVariantes = false;
-                    if (restantes.Count == 1)
-                        producto.PrecioBase = restantes[0].Precio;
-                }
 
                 await _context.SaveChangesAsync();
+                await SincronizarPrecioDesdeVariantesAsync(producto.ProductoId);
                 await trx.CommitAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
             }
@@ -805,7 +817,15 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .AsNoTracking()
                     .FirstAsync(p => p.ProductoId == productoId);
 
-                var precioReferencia = ObtenerPrecioReferenciaOferta(productoConVariantes);
+                var alcance = NormalizarAlcance(dto.Alcance);
+                var varianteIds = (dto.VarianteIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+                var errorAlcance = await ValidarAlcanceAsync(
+                    productoId, alcance, varianteIds, fechaInicio, fechaFin, ignorarOfertaId: null, estaraActiva: true);
+                if (errorAlcance != null)
+                    return ResultadoOperacion<OfertaDto>.SetError(errorAlcance);
+
+                var precioReferencia = ObtenerPrecioReferenciaOferta(
+                    productoConVariantes, alcance == Oferta.AlcanceVariante ? varianteIds : null);
                 if (precioReferencia <= 0)
                     return ResultadoOperacion<OfertaDto>.SetError(
                         "Define un precio válido (en el producto o en al menos una variante) antes de crear una oferta.");
@@ -830,6 +850,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 var oferta = new Oferta
                 {
                     ProductoId = productoId,
+                    Alcance = alcance,
                     Nombre = dto.Nombre,
                     PorcentajeDescuento = porcentaje,
                     // Guardamos también el precio calculado (referencial); el cálculo real se
@@ -839,6 +860,12 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     FechaFin = fechaFin,
                     Activa = true
                 };
+                if (alcance == Oferta.AlcanceVariante)
+                {
+                    foreach (var varianteId in varianteIds)
+                        oferta.VariantesEnlazadas.Add(new OfertaVariante { VarianteId = varianteId });
+                }
+
                 _context.Ofertas.Add(oferta);
                 await _context.SaveChangesAsync();
                 _destacadosServicio.InvalidarCacheListadoPublico();
@@ -860,6 +887,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             {
                 var oferta = await _context.Ofertas
                     .Include(o => o.Producto)
+                    .Include(o => o.VariantesEnlazadas)
                     .FirstOrDefaultAsync(o => o.OfertaId == ofertaId);
                 if (oferta == null) return ResultadoOperacion<OfertaDto>.SetError("Oferta no encontrada.");
 
@@ -883,7 +911,15 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .AsNoTracking()
                     .FirstAsync(p => p.ProductoId == oferta.ProductoId);
 
-                var precioReferencia = ObtenerPrecioReferenciaOferta(productoConVariantes);
+                var alcance = NormalizarAlcance(dto.Alcance);
+                var varianteIds = (dto.VarianteIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+                var errorAlcance = await ValidarAlcanceAsync(
+                    oferta.ProductoId, alcance, varianteIds, fechaInicio, fechaFin, oferta.OfertaId, oferta.Activa);
+                if (errorAlcance != null)
+                    return ResultadoOperacion<OfertaDto>.SetError(errorAlcance);
+
+                var precioReferencia = ObtenerPrecioReferenciaOferta(
+                    productoConVariantes, alcance == Oferta.AlcanceVariante ? varianteIds : null);
                 if (precioReferencia <= 0)
                     return ResultadoOperacion<OfertaDto>.SetError(
                         "El producto no tiene un precio válido.");
@@ -906,10 +942,12 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                         "El descuento debe ser mayor a 0%. Si ingresaste un precio fijo, asegúrate de que sea menor al precio de la variante más barata.");
 
                 oferta.Nombre = dto.Nombre;
+                oferta.Alcance = alcance;
                 oferta.PorcentajeDescuento = porcentaje;
                 oferta.PrecioOferta = precioOferta;
                 oferta.FechaInicio = fechaInicio;
                 oferta.FechaFin = fechaFin;
+                SincronizarVariantes(oferta, alcance, varianteIds);
 
                 await _context.SaveChangesAsync();
                 _destacadosServicio.InvalidarCacheListadoPublico();
@@ -932,6 +970,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     return ResultadoOperacion<List<OfertaDto>>.SetError("Producto no encontrado.");
 
                 var ofertas = await _context.Ofertas.AsNoTracking()
+                    .Include(o => o.VariantesEnlazadas)
                     .Where(o => o.ProductoId == productoId)
                     .OrderByDescending(o => o.OfertaId)
                     .ToListAsync();
@@ -953,12 +992,19 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             {
                 var oferta = await _context.Ofertas
                     .Include(o => o.Producto)
+                    .Include(o => o.VariantesEnlazadas)
                     .FirstOrDefaultAsync(o => o.OfertaId == ofertaId);
                 if (oferta == null) return ResultadoOperacion<bool>.SetError("Oferta no encontrada.");
 
                 var vendedor = await ObtenerVendedorAsync(usuarioId);
                 if (vendedor == null || oferta.Producto.VendedorId != vendedor.VendedorId)
                     return ResultadoOperacion<bool>.SetError("No tienes permiso.");
+
+                var ids = oferta.VariantesEnlazadas.Select(v => v.VarianteId).ToList();
+                var errorAlcance = await ValidarAlcanceAsync(
+                    oferta.ProductoId, oferta.Alcance, ids, oferta.FechaInicio, oferta.FechaFin, oferta.OfertaId, estaraActiva: true);
+                if (errorAlcance != null)
+                    return ResultadoOperacion<bool>.SetError(errorAlcance);
 
                 oferta.Activa = true;
                 await _context.SaveChangesAsync();
@@ -1037,10 +1083,36 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             return await _context.Productos
                 .Include(p => p.Categoria)
                 .Include(p => p.Variantes).ThenInclude(v => v.Stock)
+                .Include(p => p.Variantes).ThenInclude(v => v.AtributosValor)
                 .Include(p => p.Imagenes)
-                .Include(p => p.Ofertas)
+                .Include(p => p.Ofertas).ThenInclude(o => o.VariantesEnlazadas)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(p => p.ProductoId == productoId);
+        }
+
+        private async Task SincronizarAtributosVarianteAsync(int varianteId, int categoriaId, List<int>? ids)
+        {
+            var actuales = await _context.VarianteAtributosValor
+                .Where(x => x.VarianteId == varianteId)
+                .ToListAsync();
+            _context.VarianteAtributosValor.RemoveRange(actuales);
+            if (ids == null || ids.Count == 0) return;
+
+            var permitidos = await _context.AtributosValor
+                .Where(v => ids.Contains(v.AtributoValorId) && v.Activo && v.Atributo.Activo && v.Atributo.Nivel == Atributo.NivelVariante)
+                .Where(v => _context.CategoriaAtributos.Any(ca => ca.CategoriaId == categoriaId && ca.AtributoId == v.AtributoId))
+                .Select(v => v.AtributoValorId)
+                .Distinct()
+                .ToListAsync();
+
+            foreach (var valorId in permitidos)
+            {
+                _context.VarianteAtributosValor.Add(new VarianteAtributoValor
+                {
+                    VarianteId = varianteId,
+                    AtributoValorId = valorId
+                });
+            }
         }
 
         private static int LimiteImagenesPorVariantes(int cantidadVariantes) =>
@@ -1099,16 +1171,103 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         }
 
         /// <summary>
+        /// El precio de venta vive en la variante. precio_base solo guarda el menor,
+        /// para listados que todavía leen esa columna.
+        /// </summary>
+        private async Task SincronizarPrecioDesdeVariantesAsync(int productoId)
+        {
+            var menor = await _context.VariantesProducto
+                .Where(v => v.ProductoId == productoId && v.Activa && v.Precio > 0)
+                .Select(v => (decimal?)v.Precio)
+                .MinAsync();
+            var producto = await _context.Productos.FirstAsync(p => p.ProductoId == productoId);
+            producto.PrecioBase = menor;
+            await _context.SaveChangesAsync();
+        }
+
+        private static string NormalizarAlcance(string? alcance) =>
+            string.Equals(alcance, Oferta.AlcanceVariante, StringComparison.OrdinalIgnoreCase)
+                ? Oferta.AlcanceVariante
+                : Oferta.AlcanceProducto;
+
+        /// <summary>
+        /// Una oferta general no se solapa con otra general. Una oferta de variante
+        /// no se solapa con otra de variante que comparta alguna variante.
+        /// La específica convive con la general: al cobrar, gana la de la variante.
+        /// </summary>
+        private async Task<string?> ValidarAlcanceAsync(
+            int productoId,
+            string alcance,
+            IReadOnlyCollection<int> varianteIds,
+            DateTime inicio,
+            DateTime fin,
+            int? ignorarOfertaId,
+            bool estaraActiva)
+        {
+            if (!estaraActiva) return null;
+
+            if (alcance == Oferta.AlcanceVariante)
+            {
+                if (varianteIds.Count == 0)
+                    return "Elige al menos una variante para esta oferta.";
+
+                var validas = await _context.VariantesProducto.AsNoTracking()
+                    .CountAsync(v => v.ProductoId == productoId && v.Activa && varianteIds.Contains(v.VarianteId));
+                if (validas != varianteIds.Count)
+                    return "Alguna variante no pertenece a este producto o está inactiva.";
+            }
+
+            var otras = await _context.Ofertas.AsNoTracking()
+                .Include(o => o.VariantesEnlazadas)
+                .Where(o => o.ProductoId == productoId
+                            && o.Activa
+                            && (ignorarOfertaId == null || o.OfertaId != ignorarOfertaId)
+                            && o.FechaInicio < fin
+                            && o.FechaFin > inicio)
+                .ToListAsync();
+
+            if (alcance == Oferta.AlcanceProducto)
+            {
+                return otras.Any(o => !PrecioOfertaUtil.EsDeVariante(o))
+                    ? "Este producto ya tiene una oferta general activa en esas fechas."
+                    : null;
+            }
+
+            return otras.Any(o =>
+                    PrecioOfertaUtil.EsDeVariante(o)
+                    && o.VariantesEnlazadas.Any(v => varianteIds.Contains(v.VarianteId)))
+                ? "Alguna variante elegida ya tiene otra oferta específica activa en esas fechas."
+                : null;
+        }
+
+        private void SincronizarVariantes(Oferta oferta, string alcance, IReadOnlyCollection<int> varianteIds)
+        {
+            if (oferta.VariantesEnlazadas.Count > 0)
+            {
+                _context.OfertasVariante.RemoveRange(oferta.VariantesEnlazadas);
+                oferta.VariantesEnlazadas.Clear();
+            }
+
+            if (alcance != Oferta.AlcanceVariante) return;
+
+            foreach (var varianteId in varianteIds)
+                oferta.VariantesEnlazadas.Add(new OfertaVariante { OfertaId = oferta.OfertaId, VarianteId = varianteId });
+        }
+
+        /// <summary>
         /// Precio que se usa como base para convertir la oferta a porcentaje.
         /// Si el producto tiene variantes activas, usa la más barata (así el porcentaje
         /// resultante nunca deja precios negativos en ninguna variante).
-        /// Si no, cae al precio base del producto.
+        /// Con alcance de variante, la referencia es la más barata de las elegidas.
         /// </summary>
-        private static decimal ObtenerPrecioReferenciaOferta(Producto producto)
+        private static decimal ObtenerPrecioReferenciaOferta(
+            Producto producto, IReadOnlyCollection<int>? soloVariantes = null)
         {
-            var variantes = producto.Variantes;
-            if (variantes != null && variantes.Any(v => v.Activa))
-                return variantes.Where(v => v.Activa).Min(v => v.Precio);
+            var variantes = producto.Variantes?.Where(v => v.Activa) ?? Enumerable.Empty<VarianteProducto>();
+            if (soloVariantes is { Count: > 0 })
+                variantes = variantes.Where(v => soloVariantes.Contains(v.VarianteId));
+            if (variantes.Any())
+                return variantes.Min(v => v.Precio);
             return producto.PrecioBase ?? 0;
         }
 

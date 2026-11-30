@@ -86,10 +86,25 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     return ResultadoOperacion<OrdenDto>.SetError("Tu carrito está vacío.");
 
                 var hayFisicos = items.Any(i => i.Variante.Producto.Tipo != TipoProducto.Patron);
+                var modalidad = (dto.ModalidadEntrega ?? "domicilio").Trim().ToLowerInvariant();
+                if (modalidad != "domicilio" && modalidad != "recojo")
+                    return ResultadoOperacion<OrdenDto>.SetError("Elige envío a domicilio o retiro en punto.");
+                if (!hayFisicos) modalidad = "domicilio";
 
-                // 3. Dirección: obligatoria si hay al menos un ítem físico.
+                // 3. Domicilio pide dirección. Recojo pide un punto activo.
                 Direccion? direccion = null;
-                if (hayFisicos)
+                PuntoRecojo? punto = null;
+                if (hayFisicos && modalidad == "recojo")
+                {
+                    if (dto.PuntoRecojoId is not int puntoId || puntoId <= 0)
+                        return ResultadoOperacion<OrdenDto>.SetError("Selecciona un punto de recojo.");
+
+                    punto = await _context.PuntosRecojo.FirstOrDefaultAsync(p =>
+                        p.PuntoRecojoId == puntoId && p.Activo);
+                    if (punto == null)
+                        return ResultadoOperacion<OrdenDto>.SetError("Ese punto de recojo ya no está disponible.");
+                }
+                else if (hayFisicos)
                 {
                     if (dto.DireccionId == null || dto.DireccionId == Guid.Empty)
                         return ResultadoOperacion<OrdenDto>.SetError(
@@ -101,7 +116,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         return ResultadoOperacion<OrdenDto>.SetError("La dirección no existe o no te pertenece.");
                 }
 
-                // 4. Resolver método de envío solo para subórdenes con ítems físicos.
+                // 4. Método de envío solo para domicilio. El recojo no usa agencia.
                 var vendedoresFisicos = items
                     .Where(i => i.Variante.Producto.Tipo != TipoProducto.Patron)
                     .Select(i => i.Variante.Producto.VendedorId)
@@ -113,9 +128,23 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     ?? new Dictionary<int, int>();
 
                 int? metodoDefectoId = null;
-                if (vendedoresFisicos.Count > 0)
+                if (vendedoresFisicos.Count > 0 && modalidad == "recojo")
                 {
-                    metodoDefectoId = await _context.MetodosEnvio
+                    metodoDefectoId = null;
+                }
+                else if (vendedoresFisicos.Count > 0)
+                {
+                    if (dto.MetodoEnvioId is int elegido && elegido > 0)
+                    {
+                        var metodoElegido = await _context.MetodosEnvio
+                            .FirstOrDefaultAsync(m => m.MetodoEnvioId == elegido && m.Activo);
+                        if (metodoElegido == null
+                            || metodoElegido.Codigo.Contains("RECOJO", StringComparison.OrdinalIgnoreCase))
+                            return ResultadoOperacion<OrdenDto>.SetError("El método de envío no es válido.");
+                        metodoDefectoId = metodoElegido.MetodoEnvioId;
+                    }
+
+                    metodoDefectoId ??= await _context.MetodosEnvio
                         .Where(m => m.Activo && m.Codigo == "SHALOM")
                         .Select(m => (int?)m.MetodoEnvioId)
                         .FirstOrDefaultAsync();
@@ -190,6 +219,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 // 6. Ofertas vigentes (1 query para todos los productos)
                 var productosIds = items.Select(i => i.Variante.ProductoId).Distinct().ToList();
                 var ofertas = await _context.Ofertas
+                    .Include(o => o.VariantesEnlazadas)
                     .Where(o => productosIds.Contains(o.ProductoId)
                                 && o.Activa
                                 && o.FechaInicio <= now
@@ -207,9 +237,32 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     .Select(g => new { ProductoId = g.Key, Total = g.Count() })
                     .ToDictionaryAsync(x => x.ProductoId, x => x.Total);
 
-                // 7. Crear orden (cabecera). Snapshot de dirección solo si hay físico.
+                // 7. Crear orden (cabecera). Snapshot de la entrega.
                 string direccionJson;
-                if (hayFisicos)
+                string? notaRecojo = string.IsNullOrWhiteSpace(dto.HorarioRecojoNota)
+                    ? null
+                    : dto.HorarioRecojoNota.Trim();
+                if (notaRecojo?.Length > 200) notaRecojo = notaRecojo[..200];
+
+                if (hayFisicos && modalidad == "recojo" && punto != null)
+                {
+                    direccionJson = JsonSerializer.Serialize(new
+                    {
+                        ModalidadEntrega = "recojo",
+                        NombreReceptor = (cliente.NombreCliente ?? "Cliente").Trim(),
+                        DniReceptor = cliente.Documento,
+                        Telefono = cliente.TelefonoPersona,
+                        Departamento = punto.Departamento ?? "",
+                        Provincia = punto.Provincia ?? "",
+                        Distrito = punto.Distrito ?? "",
+                        Direccion = punto.Direccion,
+                        Referencia = punto.Referencia,
+                        PuntoRecojoNombre = punto.Nombre,
+                        HorarioRecojo = punto.Horario,
+                        HorarioNota = notaRecojo
+                    });
+                }
+                else if (hayFisicos)
                 {
                     var retiro = ResolverRetiro(dto, cliente.NombreCliente, cliente.Documento, cliente.TelefonoPersona);
                     if (retiro.Error != null)
@@ -217,6 +270,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                     direccionJson = JsonSerializer.Serialize(new
                     {
+                        ModalidadEntrega = "domicilio",
                         direccion!.Etiqueta,
                         NombreReceptor = retiro.Nombre,
                         DniReceptor = retiro.Documento,
@@ -243,6 +297,16 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     CorreoCliente = cliente.Correo,
                     TelefonoCliente = cliente.TelefonoPersona,
                     DireccionEnvio = direccionJson,
+                    ModalidadEntrega = hayFisicos ? modalidad : "domicilio",
+                    PuntoRecojoId = punto?.PuntoRecojoId,
+                    PuntoRecojoNombre = punto?.Nombre,
+                    PuntoRecojoDireccion = punto == null
+                        ? null
+                        : string.Join(", ", new[] { punto.Direccion, punto.Distrito, punto.Provincia, punto.Departamento }
+                            .Where(s => !string.IsNullOrWhiteSpace(s))),
+                    PuntoRecojoHorario = punto?.Horario,
+                    HorarioRecojoNota = notaRecojo,
+                    Notas = string.IsNullOrWhiteSpace(dto.Notas) ? null : dto.Notas.Trim(),
                     Estado = TipoEstadoOrden.PendientePago,
                     Fecha = DateTime.UtcNow,
                     Subtotal = 0,
@@ -263,7 +327,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 foreach (var grupo in items.GroupBy(i => i.Variante.Producto.VendedorId))
                 {
                     var soloDigitalGrupo = grupo.All(i => i.Variante.Producto.Tipo == TipoProducto.Patron);
-                    int? metodoId = soloDigitalGrupo
+                    int? metodoId = soloDigitalGrupo || modalidad == "recojo"
                         ? null
                         : metodosPorVendedor[grupo.Key];
 
@@ -288,7 +352,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     foreach (var i in grupo)
                     {
                         var p = i.Variante.Producto;
-                        var oferta = ofertas.FirstOrDefault(o => o.ProductoId == p.ProductoId);
+                        var oferta = PrecioOfertaUtil.Elegir(
+                            ofertas.Where(o => o.ProductoId == p.ProductoId),
+                            i.Variante.VarianteId,
+                            now);
 
                         // El precio del item se calcula SIEMPRE con la misma fórmula
                         // que usan el carrito y el catálogo (PrecioOfertaUtil): así
@@ -369,8 +436,14 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         var ahora = DateTime.UtcNow;
                         var errorDisp = CuponPedidoUtil.ValidarDisponibilidad(cupon, ahora);
                         var errorMin = CuponPedidoUtil.ValidarMontoMinimo(cupon, subtotalOrden);
+                        var usosCliente = await _context.Ordenes.AsNoTracking().CountAsync(o =>
+                            o.CuponPedidoId == cupon.CuponPedidoId
+                            && o.ClienteId == usuarioId
+                            && o.Estado != TipoEstadoOrden.Cancelada
+                            && o.OrdenId != orden.OrdenId);
+                        var errorUsuario = CuponPedidoUtil.ValidarLimitePorUsuario(cupon, usosCliente);
 
-                        if (errorDisp == null && errorMin == null)
+                        if (errorDisp == null && errorMin == null && errorUsuario == null)
                         {
                             descuentoCupon = CuponPedidoUtil.CalcularDescuento(cupon, subtotalOrden);
                             orden.CuponPedidoId = cupon.CuponPedidoId;
@@ -635,6 +708,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     return ResultadoOperacion<OrdenDto>.SetError("Orden no encontrada.");
 
                 var direccion = DeserializarDireccion(orden.DireccionEnvio);
+                CompletarEntrega(direccion, orden);
 
                 // Sólo exponer el PDF del patrón cuando la orden está pagada o en un estado
                 // posterior legítimo. OJO: usar una lista explícita, NO una comparación
@@ -661,6 +735,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     Total = orden.Total,
                     Estado = new EnumeracionDto((int)orden.Estado, orden.Estado.GetDescription()),
                     Fecha = orden.Fecha,
+                    Notas = orden.Notas,
                     Subordenes = orden.Subordenes
                         .OrderBy(s => s.SubordenId)
                         .Select(s => new SubordenDto
@@ -762,10 +837,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (suborden.Envios.Any())
                     return ResultadoOperacion<EnvioDto>.SetError("Este pedido ya tiene un envío registrado.");
 
-                if (string.Equals(suborden.MetodoEnvio?.Codigo, "RECOJO", StringComparison.OrdinalIgnoreCase))
+                if (EsEntregaRecojo(suborden))
                 {
                     return ResultadoOperacion<EnvioDto>.SetError(
-                        "Este pedido es recojo en tienda. Márcalo como listo para recoger, sin registrar envío.");
+                        "Este pedido es retiro en punto. Márcalo como listo para recoger, sin registrar envío.");
                 }
 
                 var metodoCodigo = suborden.MetodoEnvio?.Codigo?.Trim().ToUpperInvariant();
@@ -875,10 +950,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (suborden == null)
                     return ResultadoOperacion<bool>.SetError("Suborden no encontrada.");
 
-                if (!string.Equals(suborden.MetodoEnvio?.Codigo, "RECOJO", StringComparison.OrdinalIgnoreCase))
+                if (!EsEntregaRecojo(suborden))
                 {
                     return ResultadoOperacion<bool>.SetError(
-                        "Solo aplica a pedidos con recojo en tienda.");
+                        "Solo aplica a pedidos con retiro en punto.");
                 }
 
                 if (suborden.Estado != TipoEstadoSuborden.EnPreparacion)
@@ -900,16 +975,28 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     ? $"{suborden.Orden.Cliente.Persona.Nombres} {suborden.Orden.Cliente.Persona.ApellidoPaterno ?? ""}".Trim()
                     : suborden.Orden.CorreoCliente;
 
+                var lugarRecojo = string.IsNullOrWhiteSpace(suborden.Orden.PuntoRecojoNombre)
+                    ? "el punto de recojo"
+                    : suborden.Orden.PuntoRecojoNombre;
                 var mensajeDetalle = string.IsNullOrWhiteSpace(detalles)
-                    ? $"Tu pedido {suborden.NumeroSuborden} de {suborden.Vendedor.NombreTienda} está listo para recoger en tienda."
-                    : $"Tu pedido {suborden.NumeroSuborden} de {suborden.Vendedor.NombreTienda} está listo para recoger. {detalles}";
+                    ? $"Tu pedido {suborden.NumeroSuborden} de {suborden.Vendedor.NombreTienda} está listo para recoger en {lugarRecojo}."
+                    : $"Tu pedido {suborden.NumeroSuborden} de {suborden.Vendedor.NombreTienda} está listo para recoger en {lugarRecojo}. {detalles}";
 
                 await _notificacionServicio.CrearAsync(
                     suborden.Orden.ClienteId,
                     TipoNotificacion.SubordenEnCamino,
                     "Tu pedido está listo para recoger",
                     mensajeDetalle,
-                    new { subordenId, recojoEnTienda = true, detalles });
+                    new { subordenId, recojoEnTienda = true, detalles },
+                    PlantillaCorreo.PedidoListoRecogerCliente,
+                    new Dictionary<string, string>
+                    {
+                        ["cliente"] = nombreCliente,
+                        ["numeroPedido"] = suborden.Orden.NumeroOrden,
+                        ["nombreTienda"] = suborden.Vendedor.NombreTienda,
+                        ["punto"] = lugarRecojo,
+                        ["mensaje"] = mensajeDetalle,
+                    });
 
                 return ResultadoOperacion<bool>.SetExito(true);
             }
@@ -976,6 +1063,25 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 await _context.SaveChangesAsync();
 
+                var nombreCliente = suborden.Orden.Cliente.Persona != null
+                    ? $"{suborden.Orden.Cliente.Persona.Nombres} {suborden.Orden.Cliente.Persona.ApellidoPaterno ?? ""}".Trim()
+                    : suborden.Orden.CorreoCliente;
+                var tienda = suborden.Vendedor?.NombreTienda ?? "la tienda";
+                await _notificacionServicio.CrearAsync(
+                    suborden.Orden.ClienteId,
+                    TipoNotificacion.SubordenEntregada,
+                    "Tu pedido fue entregado",
+                    $"Tu pedido {suborden.NumeroSuborden} de {tienda} figura como entregado.",
+                    new { subordenId },
+                    PlantillaCorreo.PedidoEntregadoCliente,
+                    new Dictionary<string, string>
+                    {
+                        ["cliente"] = nombreCliente,
+                        ["numeroPedido"] = suborden.Orden.NumeroOrden,
+                        ["nombreTienda"] = tienda,
+                        ["numeroSuborden"] = suborden.NumeroSuborden,
+                    });
+
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)
@@ -988,6 +1094,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         // ─────────────────────────────────────────────────────
         // Helpers
         // ─────────────────────────────────────────────────────
+        private static bool EsEntregaRecojo(Suborden suborden) =>
+            string.Equals(suborden.Orden?.ModalidadEntrega, "recojo", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(suborden.MetodoEnvio?.Codigo, "RECOJO", StringComparison.OrdinalIgnoreCase);
+
         private static (string Nombre, string Documento, string? Telefono, string? Error) ResolverRetiro(
             CrearOrdenDto dto, string nombreCuenta, string? documentoCuenta, string? telefonoCuenta)
         {
@@ -997,8 +1107,6 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var documento = new string((documentoCuenta ?? string.Empty).Where(char.IsDigit).ToArray());
                 if (nombre.Length < 3)
                     return ("", "", null, "Tu cuenta no tiene un nombre para el retiro.");
-                if (documento.Length < 8)
-                    return ("", "", null, "Tu cuenta no tiene un documento para el retiro.");
                 return (nombre, documento, telefonoCuenta, null);
             }
 
@@ -1024,6 +1132,21 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             // Formato: PREFIJO-yyMMdd-XXXXXX  (longitud ≤ 20)
             var sufijo = Guid.NewGuid().ToString("N").Substring(0, 6).ToUpper();
             return $"{prefijo}-{DateTime.UtcNow:yyMMdd}-{sufijo}";
+        }
+
+        private static void CompletarEntrega(DireccionSnapshotDto direccion, Orden orden)
+        {
+            if (string.IsNullOrWhiteSpace(direccion.ModalidadEntrega))
+                direccion.ModalidadEntrega = orden.ModalidadEntrega;
+            if (string.IsNullOrWhiteSpace(direccion.PuntoRecojoNombre))
+                direccion.PuntoRecojoNombre = orden.PuntoRecojoNombre;
+            if (string.IsNullOrWhiteSpace(direccion.HorarioRecojo))
+                direccion.HorarioRecojo = orden.PuntoRecojoHorario;
+            if (string.IsNullOrWhiteSpace(direccion.HorarioNota))
+                direccion.HorarioNota = orden.HorarioRecojoNota;
+            if (string.Equals(direccion.ModalidadEntrega, "recojo", StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(direccion.Direccion))
+                direccion.Direccion = orden.PuntoRecojoDireccion ?? "";
         }
 
         private static DireccionSnapshotDto DeserializarDireccion(string json)

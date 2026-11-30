@@ -23,6 +23,21 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         /// </summary>
         public List<MetodoEnvioPorVendedorDto>? MetodosEnvio { get; set; }
 
+        /// <summary>domicilio (por defecto) o recojo.</summary>
+        [MaxLength(20)]
+        public string? ModalidadEntrega { get; set; }
+
+        public int? PuntoRecojoId { get; set; }
+
+        [MaxLength(200)]
+        public string? HorarioRecojoNota { get; set; }
+
+        /// <summary>Método de envío a domicilio. Si no se envía, se usa Shalom.</summary>
+        public int? MetodoEnvioId { get; set; }
+
+        [MaxLength(1000)]
+        public string? Notas { get; set; }
+
         /// <summary>Si es true, otra persona retira el pedido en la agencia.</summary>
         public bool RetiraOtraPersona { get; set; }
 

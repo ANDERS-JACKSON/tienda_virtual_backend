@@ -1,4 +1,7 @@
-﻿namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
+﻿using System.ComponentModel.DataAnnotations;
+using TiendaVirtual.Intercambio.Dto.Sistema;
+
+namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
 {
     public class UsuarioAdminListadoDto
     {
@@ -26,5 +29,28 @@
     public class AsignarRolDto
     {
         public int RolId { get; set; }
+    }
+
+    public class CrearUsuarioAdminDto
+    {
+        [Required]
+        public string Nombres { get; set; } = null!;
+
+        [Required]
+        public string ApellidoPaterno { get; set; } = null!;
+
+        public string? ApellidoMaterno { get; set; }
+        public string? Telefono { get; set; }
+        public EnumeracionDto? TipoDocumento { get; set; }
+        public string? NumeroDocumento { get; set; }
+
+        [Required, EmailAddress]
+        public string Correo { get; set; } = null!;
+
+        [Required]
+        public string Contrasena { get; set; } = null!;
+
+        public bool Activo { get; set; } = true;
+        public List<string> Roles { get; set; } = new();
     }
 }

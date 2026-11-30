@@ -108,7 +108,8 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
         /// Token temporal corto (10 min) que solo sirve para validar 2FA.
         /// Si traes setupSecret, indica que es el primer enrolamiento.
         /// </summary>
-        public string GenerarTokenTemporal2Fa(Guid usuarioId, string? setupSecret = null, int duracionMinutos = 10)
+        public string GenerarTokenTemporal2Fa(
+            Guid usuarioId, string? setupSecret = null, int duracionMinutos = 10, string? canal = null)
         {
             var jwtSettings = _configuration.GetSection("Jwt");
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings["Key"]!));
@@ -123,6 +124,9 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
 
             if (!string.IsNullOrEmpty(setupSecret))
                 claims.Add(new Claim("setupSecret", setupSecret));
+
+            if (!string.IsNullOrEmpty(canal))
+                claims.Add(new Claim("canal", canal));
 
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
             var token = new JwtSecurityToken(

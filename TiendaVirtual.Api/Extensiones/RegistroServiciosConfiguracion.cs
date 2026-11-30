@@ -11,6 +11,7 @@ namespace TiendaVirtual.Api.Extensiones
             services.AddScoped<IAvisoBannerServicio, AvisoBannerServicio>();
             services.AddScoped<ICarruselInicioServicio, CarruselInicioServicio>();
             services.AddScoped<IFranjaInicioServicio, FranjaInicioServicio>();
+            services.AddScoped<IContenidoTiendaServicio, ContenidoTiendaServicio>();
             return services;
         }
     }

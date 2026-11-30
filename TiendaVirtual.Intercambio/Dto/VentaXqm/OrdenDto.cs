@@ -21,6 +21,11 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public string Direccion { get; set; } = string.Empty;
         public string? Referencia { get; set; }
         public string? CodigoPostal { get; set; }
+        /// <summary>domicilio o recojo.</summary>
+        public string? ModalidadEntrega { get; set; }
+        public string? PuntoRecojoNombre { get; set; }
+        public string? HorarioRecojo { get; set; }
+        public string? HorarioNota { get; set; }
     }
 
     public class OrdenDto
@@ -39,6 +44,7 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public decimal Total { get; set; }
         public EnumeracionDto Estado { get; set; } = null!;
         public DateTime Fecha { get; set; }
+        public string? Notas { get; set; }
         public List<SubordenDto> Subordenes { get; set; } = new();
     }
 }

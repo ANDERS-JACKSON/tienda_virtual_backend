@@ -32,10 +32,6 @@ namespace TiendaVirtual.Comun.Enumeracion
         public const string SubordenEntregada = "SUBORDEN_ENTREGADA";
         public const string SubordenCancelada = "SUBORDEN_CANCELADA";
 
-        public const string ReclamoAbierto = "RECLAMO_ABIERTO";
-        public const string ReclamoMensajeNuevo = "RECLAMO_MENSAJE_NUEVO";
-        public const string ReclamoResuelto = "RECLAMO_RESUELTO";
-
         public const string ResenaRecibida = "RESENA_RECIBIDA";
         public const string ResenaRespondida = "RESENA_RESPONDIDA";
 

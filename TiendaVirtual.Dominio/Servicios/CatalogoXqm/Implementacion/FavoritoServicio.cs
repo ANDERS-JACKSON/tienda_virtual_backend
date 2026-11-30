@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -136,13 +136,13 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         /// <summary>Misma regla que CatalogoServicio: precio de variante + oferta vigente.</summary>
         private static ProductoListadoDto MapearProductoListado(
             Producto p,
-            Dictionary<int, Oferta> ofertas,
+            Dictionary<int, List<Oferta>> ofertas,
             HashSet<int> tiendasConPlan)
         {
             var img = p.Imagenes.FirstOrDefault(i => i.EsPrincipal)?.Url
                       ?? p.Imagenes.OrderBy(i => i.Orden).FirstOrDefault()?.Url;
 
-            ofertas.TryGetValue(p.ProductoId, out var oferta);
+            ofertas.TryGetValue(p.ProductoId, out var ofertasProducto);
             var stockFisico = p.Tipo == TipoProducto.Patron ||
                               p.Variantes.Any(v =>
                                   v.Activa && v.Stock != null && v.Stock.CantidadDisponible > 0);
@@ -156,6 +156,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             var variantePorDefecto = p.ObtenerVariantePorDefecto();
             var precioVariantePorDefecto = variantePorDefecto?.Precio ?? p.PrecioBase ?? 0;
             var soloUnaVariante = p.Variantes.Count(v => v.Activa) <= 1;
+            var oferta = PrecioOfertaUtil.Elegir(ofertasProducto, variantePorDefecto?.VarianteId);
             var precioCalc = PrecioOfertaUtil.Calcular(
                 precioVariantePorDefecto, oferta, soloUnaVariante);
 
@@ -206,12 +207,13 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             return ids.ToHashSet();
         }
 
-        private async Task<Dictionary<int, Oferta>> ObtenerOfertasVigentesAsync(
+        private async Task<Dictionary<int, List<Oferta>>> ObtenerOfertasVigentesAsync(
             List<int> productosIds, DateTime now)
         {
-            if (productosIds.Count == 0) return new Dictionary<int, Oferta>();
+            if (productosIds.Count == 0) return new Dictionary<int, List<Oferta>>();
 
             var ofertas = await _context.Ofertas.AsNoTracking()
+                .Include(o => o.VariantesEnlazadas)
                 .Where(o => productosIds.Contains(o.ProductoId) &&
                             o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
                 .OrderByDescending(o => o.OfertaId)
@@ -219,7 +221,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 
             return ofertas
                 .GroupBy(o => o.ProductoId)
-                .ToDictionary(g => g.Key, g => g.First());
+                .ToDictionary(g => g.Key, g => g.ToList());
         }
     }
 }

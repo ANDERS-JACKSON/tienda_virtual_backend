@@ -16,6 +16,8 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public string Slug { get; set; } = null!;
         public string? Descripcion { get; set; }
         public string? DescripcionCorta { get; set; }
+        public string? MetaTitulo { get; set; }
+        public string? MetaDescripcion { get; set; }
         public string? Material { get; set; }
         public string? Dimensiones { get; set; }
         public bool TieneVariantes { get; set; }
@@ -35,6 +37,8 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public List<VarianteProductoPublicoDto> Variantes { get; set; } = new();
         public List<ImagenProductoDto> Imagenes { get; set; } = new();
         public OfertaDto? OfertaVigente { get; set; }
+        /// <summary>Ofertas vigentes del producto, generales y por variante, para recalcular el precio al cambiar de variante.</summary>
+        public List<OfertaDto> OfertasVigentes { get; set; } = new();
 
         // Calculados para el front
         public decimal PrecioActual { get; set; }   // precio_oferta si hay, sino precio_base

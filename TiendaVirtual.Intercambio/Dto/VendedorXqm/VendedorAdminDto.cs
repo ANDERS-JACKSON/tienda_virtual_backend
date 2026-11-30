@@ -31,7 +31,6 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public bool VendePatrones { get; set; }
         public decimal MontoVendidoTotal { get; set; }
         public decimal ComisionGenerada { get; set; }
-        public int ReclamosAbiertos { get; set; }
         public DateTime? FechaUltimaVenta { get; set; }
     }
 

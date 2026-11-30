@@ -10,6 +10,9 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
     {
         public int OfertaId { get; set; }
         public int ProductoId { get; set; }
+        /// <summary>producto o variante. Las ofertas anteriores al cambio llegan como producto.</summary>
+        public string Alcance { get; set; } = "producto";
+        public List<int> VarianteIds { get; set; } = new();
         public string? Nombre { get; set; }
         public decimal? PorcentajeDescuento { get; set; }
         public decimal? PrecioOferta { get; set; }

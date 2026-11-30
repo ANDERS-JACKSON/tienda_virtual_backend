@@ -24,6 +24,14 @@ namespace TiendaVirtual.Api.Controllers.CatalogoXqm
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
+        [HttpGet("facetas")]
+        public async Task<ActionResult<ResultadoOperacion<FacetasCatalogoDto>>> Facetas(
+            [FromQuery] FiltrosCatalogoDto filtros)
+        {
+            var r = await _servicio.FacetasAsync(filtros);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
         [HttpGet("{slug}")]
         public async Task<ActionResult<ResultadoOperacion<ProductoDetalleDto>>> ObtenerPorSlug(string slug)
         {

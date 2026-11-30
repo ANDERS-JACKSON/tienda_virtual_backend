@@ -358,6 +358,7 @@ namespace TiendaVirtual.Pruebas.Seguridad
                 {
                     Correo = correo,
                     Persona = CrearPersonaDtoDePrueba(correo),
+                    Contrasena = "ClaveReal123!",
                     AceptaTerminos = true,
                     Sitio = null, // una persona real deja el campo oculto vacío
                 },
@@ -387,7 +388,7 @@ namespace TiendaVirtual.Pruebas.Seguridad
             await contexto.SaveChangesAsync();
 
             var resultado = await servicio.LoginAsync(
-                new LoginDto { Correo = usuario.Correo, Contrasena = clave },
+                new LoginDto { Correo = usuario.Correo, Contrasena = clave, Canal = "admin" },
                 "127.0.0.1", "prueba");
 
             Assert.False(resultado.Exito);

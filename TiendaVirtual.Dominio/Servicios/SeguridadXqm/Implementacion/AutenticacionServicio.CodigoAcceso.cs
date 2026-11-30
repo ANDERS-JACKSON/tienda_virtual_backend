@@ -38,6 +38,11 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (correoNorm == null)
                     return ResultadoOperacion<string>.SetError("Ingresa un correo electrónico válido.");
 
+                var pendiente = await _context.Usuarios.AsNoTracking()
+                    .FirstOrDefaultAsync(u => u.Correo == correoNorm);
+                if (pendiente != null && PendienteActivacion(pendiente))
+                    return ResultadoOperacion<string>.SetError(MensajeNoActivado);
+
                 var limite = await ValidarLimiteCodigosAsync(correoNorm, direccionIp);
                 if (!limite.Exito)
                     return ResultadoOperacion<string>.SetError(limite.Mensaje);
@@ -116,6 +121,9 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                         Mensaje = "Confirma tus datos para crear la cuenta."
                     });
                 }
+
+                if (PendienteActivacion(usuario))
+                    return ResultadoOperacion<LoginRespuestaDto>.SetError(MensajeNoActivado);
 
                 usuario.CorreoConfirmado = true;
 

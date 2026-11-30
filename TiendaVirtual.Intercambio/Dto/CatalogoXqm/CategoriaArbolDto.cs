@@ -11,6 +11,8 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public int CategoriaId { get; set; }
         public string Nombre { get; set; } = null!;
         public string Slug { get; set; } = null!;
+        public string? Ruta { get; set; }
+        public int? CategoriaPadreId { get; set; }
         public string? ImagenUrl { get; set; }
         public int Orden { get; set; }
         public bool Activa { get; set; }

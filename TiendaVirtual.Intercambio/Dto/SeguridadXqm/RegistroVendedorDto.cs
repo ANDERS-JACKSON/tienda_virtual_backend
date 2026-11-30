@@ -16,15 +16,18 @@ namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
         [Required]
         public PersonaDto Persona { get; set; } = null!;
 
+        /// <summary>Misma contraseña del registro de cliente. La tienda no entra hasta activar el correo.</summary>
+        [Required]
+        [MaxLength(100)]
+        public string Contrasena { get; set; } = null!;
+
         [Required]
         [MaxLength(150)]
         public string NombreTienda { get; set; } = null!;
 
-        [Required]
+        /// <summary>Si llega vacío se arma a partir del nombre de la tienda.</summary>
         [MaxLength(150)]
-        [RegularExpression(@"^[a-z0-9\-]+$",
-            ErrorMessage = "El slug solo puede contener letras minúsculas, números y guiones.")]
-        public string SlugTienda { get; set; } = null!;
+        public string? SlugTienda { get; set; }
 
         [MaxLength(1000)]
         public string? Biografia { get; set; }

@@ -58,6 +58,11 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
         /// <summary>Vencimiento de la clave temporal de 6 dígitos (ForzarCambioClave=true).</summary>
         public DateTime? ClaveTemporalExpira { get; set; }
 
+        /// <summary>Hash del enlace de activación. Vacío cuando la cuenta ya se activó o es anterior a este flujo.</summary>
+        public string? TokenActivacionHash { get; set; }
+        public DateTime? TokenActivacionExpira { get; set; }
+        public DateTime? ActivadoEn { get; set; }
+
         // Seguridad: intentos fallidos / bloqueo temporal del código 2FA (TOTP).
         public short Intentos2Fa { get; set; }
         public DateTime? Bloqueo2FaHasta { get; set; }
@@ -76,9 +81,6 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
         public virtual ICollection<Favorito> Favoritos { get; set; } = new List<Favorito>();
         public virtual ICollection<ResenaProducto> ResenasProducto { get; set; } = new List<ResenaProducto>();
         public virtual ICollection<ResenaVendedor> ResenasVendedor { get; set; } = new List<ResenaVendedor>();
-        public virtual ICollection<Reclamo> ReclamosAbiertos { get; set; } = new List<Reclamo>();
-        public virtual ICollection<Reclamo> ReclamosResueltos { get; set; } = new List<Reclamo>();
-        public virtual ICollection<MensajeReclamo> MensajesReclamo { get; set; } = new List<MensajeReclamo>();
         public virtual ICollection<Notificacion> Notificaciones { get; set; } = new List<Notificacion>();
         public virtual ICollection<SolicitudVerificacion> SolicitudesVerificacionRevisadas { get; set; } = new List<SolicitudVerificacion>();
         public virtual ICollection<Retiro> RetirosProcesados { get; set; } = new List<Retiro>();

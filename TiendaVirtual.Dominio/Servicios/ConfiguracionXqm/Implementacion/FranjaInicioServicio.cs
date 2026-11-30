@@ -44,6 +44,7 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                         Zona = f.Zona,
                         ImagenUrl = f.ImagenUrl,
                         Titulo = f.Titulo,
+                        TextoAlt = f.TextoAlt,
                         EnlaceUrl = f.EnlaceUrl,
                         Orden = f.Orden,
                     })
@@ -112,6 +113,7 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                     Zona = dto.Zona,
                     ImagenUrl = dto.ImagenUrl.Trim(),
                     Titulo = NormalizarTitulo(dto.Titulo),
+                    TextoAlt = NormalizarTitulo(dto.TextoAlt),
                     EnlaceUrl = dto.EnlaceUrl.Trim(),
                     Activo = dto.Activo,
                     Orden = dto.Orden ?? maxOrden + 1,
@@ -143,8 +145,11 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                 if (entidad == null)
                     return ResultadoOperacion<FranjaInicioAdminDto>.SetError("Tarjeta no encontrada.");
 
+                if (!string.IsNullOrWhiteSpace(dto.Zona))
+                    entidad.Zona = dto.Zona.Trim();
                 entidad.ImagenUrl = dto.ImagenUrl.Trim();
                 entidad.Titulo = NormalizarTitulo(dto.Titulo);
+                entidad.TextoAlt = NormalizarTitulo(dto.TextoAlt);
                 entidad.EnlaceUrl = dto.EnlaceUrl.Trim();
                 entidad.Activo = dto.Activo;
                 entidad.Orden = dto.Orden;
@@ -184,6 +189,7 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
             Zona = f.Zona,
             ImagenUrl = f.ImagenUrl,
             Titulo = f.Titulo,
+            TextoAlt = f.TextoAlt,
             EnlaceUrl = f.EnlaceUrl,
             Activo = f.Activo,
             Orden = f.Orden,

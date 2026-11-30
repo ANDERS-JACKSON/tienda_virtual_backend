@@ -34,6 +34,10 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VendedorXqm
                 .HasColumnName("valor_descuento")
                 .HasColumnType("numeric(10,2)");
 
+            builder.Property(e => e.DescuentoMaximo)
+                .HasColumnName("descuento_maximo")
+                .HasColumnType("numeric(10,2)");
+
             builder.Property(e => e.MesesGratis)
                 .HasColumnName("meses_gratis")
                 .HasColumnType("int2");
@@ -41,14 +45,24 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VendedorXqm
             builder.Property(e => e.UsosMaximos)
                 .HasColumnName("usos_maximos");
 
+            builder.Property(e => e.LimitePorUsuario)
+                .HasColumnName("limite_por_usuario");
+
             builder.Property(e => e.UsosRealizados)
                 .HasColumnName("usos_realizados");
+
+            builder.Property(e => e.FechaInicio)
+                .HasColumnName("fecha_inicio");
 
             builder.Property(e => e.ValidoHasta)
                 .HasColumnName("valido_hasta");
 
             builder.Property(e => e.Activo)
                 .HasColumnName("activo");
+
+            builder.Property(e => e.Descripcion)
+                .HasColumnName("descripcion")
+                .HasMaxLength(200);
 
             builder.HasIndex(e => e.Codigo)
                 .IsUnique()

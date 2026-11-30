@@ -10,6 +10,9 @@ namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
     {
         public bool Requiere2Fa { get; set; }
 
+        /// <summary>Primera vez que esta cuenta inicia sesión. La tienda abre Datos personales.</summary>
+        public bool PrimerIngreso { get; set; }
+
         // Cuando Requiere2Fa = false → login completo
         public TokenRespuestaDto? Token { get; set; }
 

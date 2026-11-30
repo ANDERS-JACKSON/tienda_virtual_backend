@@ -41,6 +41,14 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                         Subtitulo = c.Subtitulo,
                         EnlaceUrl = c.EnlaceUrl,
                         TextoBoton = c.TextoBoton,
+                        SoloImagen = c.SoloImagen,
+                        ImagenMovilUrl = c.ImagenMovilUrl,
+                        TextoAlt = c.TextoAlt,
+                        TextoBotonSecundario = c.TextoBotonSecundario,
+                        EnlaceSecundarioUrl = c.EnlaceSecundarioUrl,
+                        PosicionContenido = c.PosicionContenido,
+                        ColorTexto = c.ColorTexto,
+                        MostrarDegradado = c.MostrarDegradado,
                         Orden = c.Orden
                     })
                     .ToListAsync();
@@ -90,6 +98,9 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                     return ResultadoOperacion<CarruselInicioAdminDto>.SetError(
                         $"Solo se permiten {MaxSlides} imágenes en el carrusel.");
 
+                if (!string.IsNullOrWhiteSpace(dto.ImagenMovilUrl) && !IdentificadorMedia.EsValido(dto.ImagenMovilUrl))
+                    return ResultadoOperacion<CarruselInicioAdminDto>.SetError(IdentificadorMedia.MensajeError);
+
                 var maxOrden = await _context.CarruselesInicio.MaxAsync(c => (int?)c.Orden) ?? 0;
                 var entidad = new CarruselInicio
                 {
@@ -98,6 +109,14 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                     Subtitulo = NormalizarOpcional(dto.Subtitulo, 300),
                     EnlaceUrl = NormalizarOpcional(dto.EnlaceUrl, 500),
                     TextoBoton = NormalizarOpcional(dto.TextoBoton, 80),
+                    SoloImagen = dto.SoloImagen,
+                    ImagenMovilUrl = NormalizarOpcional(dto.ImagenMovilUrl, 500),
+                    TextoAlt = NormalizarOpcional(dto.TextoAlt, 250),
+                    TextoBotonSecundario = NormalizarOpcional(dto.TextoBotonSecundario, 80),
+                    EnlaceSecundarioUrl = NormalizarOpcional(dto.EnlaceSecundarioUrl, 500),
+                    PosicionContenido = NormalizarPosicion(dto.PosicionContenido),
+                    ColorTexto = NormalizarColor(dto.ColorTexto),
+                    MostrarDegradado = dto.MostrarDegradado,
                     Activo = dto.Activo,
                     Orden = dto.Orden ?? (maxOrden + 1)
                 };
@@ -124,6 +143,8 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                         "La imagen es obligatoria.");
                 if (!IdentificadorMedia.EsValido(dto.ImagenUrl))
                     return ResultadoOperacion<CarruselInicioAdminDto>.SetError(IdentificadorMedia.MensajeError);
+                if (!string.IsNullOrWhiteSpace(dto.ImagenMovilUrl) && !IdentificadorMedia.EsValido(dto.ImagenMovilUrl))
+                    return ResultadoOperacion<CarruselInicioAdminDto>.SetError(IdentificadorMedia.MensajeError);
 
                 var entidad = await _context.CarruselesInicio.FindAsync(id);
                 if (entidad == null)
@@ -135,6 +156,14 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                 entidad.Subtitulo = NormalizarOpcional(dto.Subtitulo, 300);
                 entidad.EnlaceUrl = NormalizarOpcional(dto.EnlaceUrl, 500);
                 entidad.TextoBoton = NormalizarOpcional(dto.TextoBoton, 80);
+                entidad.SoloImagen = dto.SoloImagen;
+                entidad.ImagenMovilUrl = NormalizarOpcional(dto.ImagenMovilUrl, 500);
+                entidad.TextoAlt = NormalizarOpcional(dto.TextoAlt, 250);
+                entidad.TextoBotonSecundario = NormalizarOpcional(dto.TextoBotonSecundario, 80);
+                entidad.EnlaceSecundarioUrl = NormalizarOpcional(dto.EnlaceSecundarioUrl, 500);
+                entidad.PosicionContenido = NormalizarPosicion(dto.PosicionContenido);
+                entidad.ColorTexto = NormalizarColor(dto.ColorTexto);
+                entidad.MostrarDegradado = dto.MostrarDegradado;
                 entidad.Activo = dto.Activo;
                 entidad.Orden = dto.Orden;
 
@@ -211,6 +240,19 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
             return t.Length <= max ? t : t[..max];
         }
 
+        private static string NormalizarPosicion(string? valor) =>
+            valor?.Trim().ToLowerInvariant() switch
+            {
+                CarruselInicio.PosicionIzquierda => CarruselInicio.PosicionIzquierda,
+                CarruselInicio.PosicionDerecha => CarruselInicio.PosicionDerecha,
+                _ => CarruselInicio.PosicionCentro
+            };
+
+        private static string NormalizarColor(string? valor) =>
+            valor?.Trim().ToLowerInvariant() == CarruselInicio.ColorOscuro
+                ? CarruselInicio.ColorOscuro
+                : CarruselInicio.ColorClaro;
+
         private static CarruselInicioAdminDto MapearAdmin(CarruselInicio c) => new()
         {
             CarruselInicioId = c.CarruselInicioId,
@@ -219,6 +261,14 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
             Subtitulo = c.Subtitulo,
             EnlaceUrl = c.EnlaceUrl,
             TextoBoton = c.TextoBoton,
+            SoloImagen = c.SoloImagen,
+            ImagenMovilUrl = c.ImagenMovilUrl,
+            TextoAlt = c.TextoAlt,
+            TextoBotonSecundario = c.TextoBotonSecundario,
+            EnlaceSecundarioUrl = c.EnlaceSecundarioUrl,
+            PosicionContenido = c.PosicionContenido,
+            ColorTexto = c.ColorTexto,
+            MostrarDegradado = c.MostrarDegradado,
             Activo = c.Activo,
             Orden = c.Orden
         };

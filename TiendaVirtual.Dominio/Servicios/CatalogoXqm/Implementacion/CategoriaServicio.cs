@@ -38,8 +38,11 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .GroupBy(p => p.CategoriaId)
                     .Select(g => new { CategoriaId = g.Key, Total = g.Count() })
                     .ToDictionaryAsync(x => x.CategoriaId, x => x.Total);
+                var atributoIds = await ObtenerAtributoIdsPorCategoriaAsync();
 
-                var dtos = categorias.Select(c => c.ToDto(conteos.GetValueOrDefault(c.CategoriaId, 0))).ToList();
+                var dtos = categorias.Select(c => c.ToDto(
+                    conteos.GetValueOrDefault(c.CategoriaId, 0),
+                    atributoIds.GetValueOrDefault(c.CategoriaId))).ToList();
                 return ResultadoOperacion<List<CategoriaDto>>.SetExito(dtos);
             }
             catch (Exception ex)
@@ -56,6 +59,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             {
                 var query = _context.Categorias.AsNoTracking();
                 if (soloActivas) query = query.Where(c => c.Activa);
+
+                if (soloActivas) query = query.Where(c => c.MostrarEnMenu);
 
                 var todas = await query
                     .OrderBy(c => c.Orden).ThenBy(c => c.Nombre)
@@ -94,7 +99,9 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         {
             try
             {
-                var c = await _context.Categorias.AsNoTracking().FirstOrDefaultAsync(c => c.CategoriaId == id);
+                var c = await _context.Categorias.AsNoTracking()
+                    .Include(x => x.AtributosFiltro)
+                    .FirstOrDefaultAsync(x => x.CategoriaId == id);
                 if (c == null) return ResultadoOperacion<CategoriaDto>.SetError("Categoría no encontrada.");
                 var total = await _context.Productos.CountAsync(p =>
                     p.CategoriaId == id && p.Estado == TipoEstadoProducto.Activo);
@@ -124,7 +131,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 if (!IdentificadorMedia.EsValidoOVacio(dto.ImagenUrl))
                     return ResultadoOperacion<CategoriaDto>.SetError(IdentificadorMedia.MensajeError);
 
-                var slug = await GenerarSlugUnicoAsync(dto.Nombre, dto.CategoriaPadreId);
+                var slug = await ResolverSlugAsync(dto.Slug, dto.Nombre, dto.CategoriaPadreId, null);
 
                 var categoria = new Categoria
                 {
@@ -133,13 +140,24 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     Slug = slug,
                     Descripcion = dto.Descripcion,
                     ImagenUrl = dto.ImagenUrl,
+                    TextoAlt = NormalizarTextoAlt(dto.TextoAlt),
                     Orden = dto.Orden,
-                    Activa = true
+                    Activa = true,
+                    MostrarEnMenu = dto.MostrarEnMenu,
+                    MetaTitulo = dto.MetaTitulo,
+                    MetaDescripcion = dto.MetaDescripcion
                 };
+                await AsignarRutaAsync(categoria);
 
                 _context.Categorias.Add(categoria);
                 await _context.SaveChangesAsync();
-                return ResultadoOperacion<CategoriaDto>.SetExito(categoria.ToDto(0));
+                var atributoIds = await SincronizarAtributosAsync(categoria.CategoriaId, dto.AtributoIds);
+                return ResultadoOperacion<CategoriaDto>.SetExito(
+                    categoria.ToDto(0, atributoIds));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ResultadoOperacion<CategoriaDto>.SetError(ex.Message);
             }
             catch (Exception ex)
             {
@@ -166,18 +184,29 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 if (!IdentificadorMedia.EsValidoOVacio(dto.ImagenUrl))
                     return ResultadoOperacion<CategoriaDto>.SetError(IdentificadorMedia.MensajeError);
 
-                var nuevoSlug = await GenerarSlugUnicoAsync(dto.Nombre, dto.CategoriaPadreId, id);
+                var nuevoSlug = await ResolverSlugAsync(dto.Slug, dto.Nombre, dto.CategoriaPadreId, id);
 
                 c.CategoriaPadreId = dto.CategoriaPadreId;
                 c.Nombre = dto.Nombre.Trim();
                 c.Slug = nuevoSlug;
                 c.Descripcion = dto.Descripcion;
                 c.ImagenUrl = dto.ImagenUrl;
+                c.TextoAlt = NormalizarTextoAlt(dto.TextoAlt);
                 c.Orden = dto.Orden;
                 c.Activa = dto.Activa;
+                c.MostrarEnMenu = dto.MostrarEnMenu;
+                c.MetaTitulo = dto.MetaTitulo;
+                c.MetaDescripcion = dto.MetaDescripcion;
+                await AsignarRutaAsync(c);
+                await ActualizarRutasHijasAsync(c);
 
                 await _context.SaveChangesAsync();
-                return ResultadoOperacion<CategoriaDto>.SetExito(c.ToDto());
+                var atributoIds = await SincronizarAtributosAsync(c.CategoriaId, dto.AtributoIds);
+                return ResultadoOperacion<CategoriaDto>.SetExito(c.ToDto(0, atributoIds));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ResultadoOperacion<CategoriaDto>.SetError(ex.Message);
             }
             catch (Exception ex)
             {
@@ -240,6 +269,49 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             }
         }
 
+        private async Task<List<int>> SincronizarAtributosAsync(int categoriaId, List<int>? atributoIds)
+        {
+            var ids = (atributoIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+            var validos = ids.Count == 0
+                ? new List<int>()
+                : await _context.Atributos.Where(a => ids.Contains(a.AtributoId))
+                    .Select(a => a.AtributoId)
+                    .ToListAsync();
+            validos = ids.Where(validos.Contains).ToList();
+
+            var actuales = await _context.CategoriaAtributos
+                .Where(ca => ca.CategoriaId == categoriaId)
+                .ToListAsync();
+            _context.CategoriaAtributos.RemoveRange(actuales);
+            foreach (var atributoId in validos)
+            {
+                _context.CategoriaAtributos.Add(new CategoriaAtributo
+                {
+                    CategoriaId = categoriaId,
+                    AtributoId = atributoId
+                });
+            }
+            await _context.SaveChangesAsync();
+            return validos;
+        }
+
+        private async Task<Dictionary<int, List<int>>> ObtenerAtributoIdsPorCategoriaAsync()
+        {
+            var filas = await _context.CategoriaAtributos.AsNoTracking()
+                .Select(ca => new { ca.CategoriaId, ca.AtributoId })
+                .ToListAsync();
+            return filas
+                .GroupBy(f => f.CategoriaId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.AtributoId).ToList());
+        }
+
+        private static string? NormalizarTextoAlt(string? texto)
+        {
+            var t = texto?.Trim();
+            if (string.IsNullOrEmpty(t)) return null;
+            return t.Length <= 250 ? t : t[..250];
+        }
+
         private async Task<string?> ValidarCategoriaPadreAsync(int categoriaPadreId, int? categoriaIdExcluir)
         {
             if (categoriaIdExcluir.HasValue && categoriaPadreId == categoriaIdExcluir.Value)
@@ -251,6 +323,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 return "La categoría padre no existe.";
             if (!padre.Activa)
                 return "La categoría padre está inactiva.";
+            if (padre.Nivel >= 3)
+                return "Solo se permiten 3 niveles. Ej. Tejidos › Chompas › Infantil.";
 
             if (categoriaIdExcluir.HasValue)
             {
@@ -283,6 +357,49 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             }
 
             return descendientes;
+        }
+
+        private async Task AsignarRutaAsync(Categoria categoria)
+        {
+            if (categoria.CategoriaPadreId == null)
+            {
+                categoria.Ruta = categoria.Slug;
+                categoria.Nivel = 1;
+                return;
+            }
+
+            var padre = await _context.Categorias.AsNoTracking()
+                .FirstAsync(c => c.CategoriaId == categoria.CategoriaPadreId);
+            categoria.Ruta = $"{padre.Ruta}/{categoria.Slug}";
+            categoria.Nivel = padre.Nivel + 1;
+        }
+
+        private async Task ActualizarRutasHijasAsync(Categoria padre)
+        {
+            var hijas = await _context.Categorias
+                .Where(c => c.CategoriaPadreId == padre.CategoriaId)
+                .ToListAsync();
+            foreach (var hija in hijas)
+            {
+                hija.Ruta = $"{padre.Ruta}/{hija.Slug}";
+                hija.Nivel = padre.Nivel + 1;
+                await ActualizarRutasHijasAsync(hija);
+            }
+        }
+
+        private async Task<string> ResolverSlugAsync(
+            string? slugPedido, string nombre, int? categoriaPadreId, int? excluirCategoriaId)
+        {
+            if (string.IsNullOrWhiteSpace(slugPedido))
+                return await GenerarSlugUnicoAsync(nombre, categoriaPadreId, excluirCategoriaId);
+
+            var slug = GenerarSlug(slugPedido);
+            var ocupado = await _context.Categorias.AnyAsync(c =>
+                c.Slug == slug && (excluirCategoriaId == null || c.CategoriaId != excluirCategoriaId));
+            if (ocupado)
+                throw new InvalidOperationException("Ese slug ya está en uso.");
+
+            return slug;
         }
 
         private async Task<string> GenerarSlugUnicoAsync(

@@ -10,9 +10,9 @@ namespace TiendaVirtual.Api.Extensiones
         {
             services.AddSingleton<IEmailServicio, EmailServicio>();
             services.AddScoped<INotificacionServicio, NotificacionServicio>();
-            services.AddScoped<IReclamoServicio, ReclamoServicio>();
             services.AddScoped<IResenaServicio, ResenaServicio>();
             services.AddScoped<IMensajeContactoServicio, MensajeContactoServicio>();
+            services.AddScoped<ILibroReclamacionServicio, LibroReclamacionServicio>();
             return services;
         }
     }

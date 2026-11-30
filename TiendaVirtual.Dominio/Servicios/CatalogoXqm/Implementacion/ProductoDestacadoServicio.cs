@@ -48,7 +48,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .AsNoTracking()
                     .Include(d => d.Producto).ThenInclude(p => p.Vendedor)
                     .Include(d => d.Producto).ThenInclude(p => p.Imagenes)
-                    .Include(d => d.Producto).ThenInclude(p => p.Ofertas)
+                    .Include(d => d.Producto).ThenInclude(p => p.Ofertas).ThenInclude(o => o.VariantesEnlazadas)
                     .Include(d => d.Producto).ThenInclude(p => p.Variantes).ThenInclude(v => v.Stock)
                     .OrderBy(d => d.Orden)
                     .ThenBy(d => d.ProductoDestacadoId)
@@ -288,15 +288,11 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         private static ProductoDestacadoPublicoDto MapearPublico(ProductoDestacado d)
         {
             var p = d.Producto;
-            var now = DateTime.UtcNow;
-            var oferta = p.Ofertas
-                .Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
-                .OrderByDescending(o => o.OfertaId)
-                .FirstOrDefault();
 
             // Misma regla que CatalogoServicio.MapearAListadoDto:
             // precio de la primera variante activa (menor VarianteId).
             var variantePorDefecto = p.ObtenerVariantePorDefecto();
+            var oferta = PrecioOfertaUtil.Elegir(p.Ofertas, variantePorDefecto?.VarianteId);
             var precioVariantePorDefecto = variantePorDefecto?.Precio ?? p.PrecioBase ?? 0;
             var soloUnaVariante = p.Variantes.Count(v => v.Activa) <= 1;
             var precioCalc = PrecioOfertaUtil.Calcular(

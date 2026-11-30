@@ -40,7 +40,7 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                 {
                     Texto = dto.Texto.Trim(),
                     Activo = true,
-                    Orden = maxOrden + 1
+                    Orden = dto.Orden is > 0 ? dto.Orden.Value : maxOrden + 1
                 };
 
                 _context.AvisosBanner.Add(aviso);
@@ -69,6 +69,7 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
 
                 aviso.Texto = dto.Texto.Trim();
                 aviso.Activo = dto.Activo;
+                aviso.Orden = dto.Orden;
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<AvisoBannerAdminDto>.SetExito(MapearAdmin(aviso));
             }

@@ -21,5 +21,6 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
         public int Orden { get; set; }
 
         public virtual ICollection<Suborden> Subordenes { get; set; } = new List<Suborden>();
+        public virtual ICollection<TarifaEnvio> Tarifas { get; set; } = new List<TarifaEnvio>();
     }
 }

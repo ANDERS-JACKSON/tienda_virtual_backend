@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TiendaVirtual.Api.Extensiones;
@@ -344,6 +345,18 @@ namespace TiendaVirtual.Api
                 headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
                 headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
                 await next();
+            });
+
+            var tiposEstaticos = new FileExtensionContentTypeProvider();
+            tiposEstaticos.Mappings[".webp"] = "image/webp";
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                ContentTypeProvider = tiposEstaticos,
+                OnPrepareResponse = ctx =>
+                {
+                    if (ctx.Context.Request.Path.StartsWithSegments("/media"))
+                        ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+                }
             });
 
             app.UseAuthentication();

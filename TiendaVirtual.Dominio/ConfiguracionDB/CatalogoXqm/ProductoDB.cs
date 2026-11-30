@@ -45,6 +45,14 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.CatalogoXqm
                 .HasColumnName("descripcion_corta")
                 .HasMaxLength(150);
 
+            builder.Property(e => e.MetaTitulo)
+                .HasColumnName("meta_titulo")
+                .HasMaxLength(160);
+
+            builder.Property(e => e.MetaDescripcion)
+                .HasColumnName("meta_descripcion")
+                .HasMaxLength(300);
+
             builder.Property(e => e.Material)
                 .HasColumnName("material")
                 .HasMaxLength(200);

@@ -10,6 +10,9 @@ namespace TiendaVirtual.Comun.Enumeracion
         VerificacionResultado,
         NuevoMensajeContacto,
         SuscripcionPagada,
-        SuscripcionPorVencer
+        SuscripcionPorVencer,
+        PedidoEntregadoCliente,
+        PedidoListoRecogerCliente,
+        ActivarCuenta
     }
 }

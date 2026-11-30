@@ -17,8 +17,7 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
         [EnumValorValido]
         public TipoDocumentoIdentidad TipoDocumento { get; set; }
 
-        [Required]
-        public string NumeroDocumento { get; set; } = null!;
+        public string? NumeroDocumento { get; set; }
 
         public string? ApellidoPaterno { get; set; }
         public string? ApellidoMaterno { get; set; }
@@ -41,24 +40,25 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
             if (respuesta.Exito)
             {
                 if (string.IsNullOrWhiteSpace(ApellidoPaterno))
-                    return ResultadoOperacion<bool>.SetError("El apellido paterno es obligatorio");
-                if (string.IsNullOrWhiteSpace(ApellidoMaterno))
-                    return ResultadoOperacion<bool>.SetError("El apellido materno es obligatorio");
+                    return ResultadoOperacion<bool>.SetError("Los apellidos son obligatorios");
 
-                switch (TipoDocumento)
+                if (!string.IsNullOrWhiteSpace(NumeroDocumento))
                 {
-                    case TipoDocumentoIdentidad.DNI:
-                        if (NumeroDocumento.Length != 8)
-                            return ResultadoOperacion<bool>.SetError("El número de documento debe tener 8 dígitos");
-                        break;
-                    case TipoDocumentoIdentidad.CarnetExtranjeria:
-                        if (NumeroDocumento.Length != 12)
-                            return ResultadoOperacion<bool>.SetError("El número de documento debe tener 12 dígitos");
-                        break;
-                    case TipoDocumentoIdentidad.Pasaporte:
-                        if (NumeroDocumento.Length != 9)
-                            return ResultadoOperacion<bool>.SetError("El número de documento debe tener 9 dígitos");
-                        break;
+                    switch (TipoDocumento)
+                    {
+                        case TipoDocumentoIdentidad.DNI:
+                            if (NumeroDocumento.Length != 8)
+                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 8 dígitos");
+                            break;
+                        case TipoDocumentoIdentidad.CarnetExtranjeria:
+                            if (NumeroDocumento.Length != 12)
+                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 12 dígitos");
+                            break;
+                        case TipoDocumentoIdentidad.Pasaporte:
+                            if (NumeroDocumento.Length != 9)
+                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 9 dígitos");
+                            break;
+                    }
                 }
 
                 if (FechaNacimiento.HasValue && FechaNacimiento > DateOnly.FromDateTime(DateTime.Now))

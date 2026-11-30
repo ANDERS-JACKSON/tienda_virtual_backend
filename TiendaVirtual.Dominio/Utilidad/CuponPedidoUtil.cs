@@ -13,12 +13,22 @@ namespace TiendaVirtual.Dominio.Utilidad
             if (cupon.TipoDescuento is not (TipoDescuentoCupon.Porcentaje or TipoDescuentoCupon.MontoFijo))
                 return "Este cupón no aplica a pedidos.";
 
+            if (cupon.FechaInicio.HasValue && cupon.FechaInicio.Value > ahoraUtc)
+                return "Este cupón todavía no está vigente.";
+
             if (cupon.ValidoHasta.HasValue && cupon.ValidoHasta.Value < ahoraUtc)
                 return "Este cupón ya venció.";
 
             if (cupon.UsosMaximos.HasValue && cupon.UsosRealizados >= cupon.UsosMaximos.Value)
                 return "Este cupón ya alcanzó el máximo de usos.";
 
+            return null;
+        }
+
+        public static string? ValidarLimitePorUsuario(CuponPedido cupon, int usosDelCliente)
+        {
+            if (cupon.LimitePorUsuario is int limite && usosDelCliente >= limite)
+                return "Ya usaste este cupón el máximo de veces permitido.";
             return null;
         }
 
@@ -45,6 +55,12 @@ namespace TiendaVirtual.Dominio.Utilidad
                     Math.Round(cupon.ValorDescuento, 2),
                 _ => 0m
             };
+
+            if (cupon.TipoDescuento == TipoDescuentoCupon.Porcentaje
+                && cupon.DescuentoMaximo is > 0)
+            {
+                descuento = Math.Min(descuento, cupon.DescuentoMaximo.Value);
+            }
 
             return Math.Min(Math.Max(0m, descuento), subtotal);
         }

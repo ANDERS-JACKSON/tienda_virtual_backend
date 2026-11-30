@@ -10,8 +10,9 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm
         Task<ResultadoOperacion<PaginacionRespuestaDto<UsuarioAdminListadoDto>>> ListarAsync(
             string? busqueda, int? rolId, string? estado, int pagina, int tamanioPagina);
         Task<ResultadoOperacion<UsuarioAdminDetalleDto>> ObtenerDetalleAsync(Guid usuarioId);
+        Task<ResultadoOperacion<UsuarioAdminDetalleDto>> CrearAsync(CrearUsuarioAdminDto dto);
         Task<ResultadoOperacion<bool>> ActivarAsync(Guid usuarioId);
-        Task<ResultadoOperacion<bool>> DesactivarAsync(Guid usuarioId);
+        Task<ResultadoOperacion<bool>> DesactivarAsync(Guid usuarioId, Guid adminActualId);
         Task<ResultadoOperacion<bool>> AsignarRolAsync(Guid usuarioId, int rolId);
         Task<ResultadoOperacion<bool>> QuitarRolAsync(Guid usuarioId, int rolId, Guid adminActualId);
         Task<ResultadoOperacion<bool>> ResetearClaveAsync(Guid usuarioId);

@@ -84,6 +84,15 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
             return r.Exito ? Ok(r) : NotFound(r);
         }
 
+        [HttpPost("admin")]
+        [Authorize(Roles = "ADMIN")]
+        public async Task<ActionResult<ResultadoOperacion<UsuarioAdminDetalleDto>>> Crear(
+            [FromBody] CrearUsuarioAdminDto dto)
+        {
+            var r = await _servicio.CrearAsync(dto);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
         [HttpPost("admin/{id:guid}/activar")]
         [Authorize(Roles = "ADMIN")]
         public async Task<ActionResult<ResultadoOperacion<bool>>> Activar(Guid id)
@@ -96,7 +105,9 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
         [Authorize(Roles = "ADMIN")]
         public async Task<ActionResult<ResultadoOperacion<bool>>> Desactivar(Guid id)
         {
-            var r = await _servicio.DesactivarAsync(id);
+            var uid = ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.DesactivarAsync(id, uid.Value);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

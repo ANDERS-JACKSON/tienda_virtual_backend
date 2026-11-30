@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -11,6 +11,11 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
     {
         [MaxLength(100)]
         public string? Nombre { get; set; }
+
+        [MaxLength(15)]
+        public string? Alcance { get; set; }
+
+        public List<int>? VarianteIds { get; set; }
 
         [Range(1, 99)]
         public decimal? PorcentajeDescuento { get; set; }

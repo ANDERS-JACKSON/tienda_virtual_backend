@@ -50,16 +50,30 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 if (errorTipo != null)
                     return ResultadoOperacion<CuponDto>.SetError(errorTipo);
 
+                var errorTope = ValidarTopeYLimite(tipo, dto.DescuentoMaximo, dto.LimitePorUsuario);
+                if (errorTope != null)
+                    return ResultadoOperacion<CuponDto>.SetError(errorTope);
+
+                var fechaInicio = NormalizarFecha(dto.FechaInicio);
+                var validoHasta = NormalizarFecha(dto.ValidoHasta);
+                var errorFechas = ValidarFechas(fechaInicio, validoHasta);
+                if (errorFechas != null)
+                    return ResultadoOperacion<CuponDto>.SetError(errorFechas);
+
                 var cupon = new Cupon
                 {
                     Codigo = codigo,
                     TipoDescuento = tipo,
                     ValorDescuento = dto.ValorDescuento,
+                    DescuentoMaximo = NormalizarDescuentoMaximo(tipo, dto.DescuentoMaximo),
                     MesesGratis = (short)dto.MesesGratis,
                     UsosMaximos = NormalizarUsosMaximos(dto.UsosMaximos),
+                    LimitePorUsuario = NormalizarLimite(dto.LimitePorUsuario),
                     UsosRealizados = 0,
-                    ValidoHasta = NormalizarValidoHasta(dto.ValidoHasta),
-                    Activo = true
+                    FechaInicio = fechaInicio,
+                    ValidoHasta = validoHasta,
+                    Activo = true,
+                    Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim()
                 };
                 _context.Cupones.Add(cupon);
                 await _context.SaveChangesAsync();
@@ -93,16 +107,30 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 if (errorTipo != null)
                     return ResultadoOperacion<CuponDto>.SetError(errorTipo);
 
+                var errorTope = ValidarTopeYLimite(cupon.TipoDescuento, dto.DescuentoMaximo, dto.LimitePorUsuario);
+                if (errorTope != null)
+                    return ResultadoOperacion<CuponDto>.SetError(errorTope);
+
+                var fechaInicio = NormalizarFecha(dto.FechaInicio);
+                var validoHasta = NormalizarFecha(dto.ValidoHasta);
+                var errorFechas = ValidarFechas(fechaInicio, validoHasta);
+                if (errorFechas != null)
+                    return ResultadoOperacion<CuponDto>.SetError(errorFechas);
+
                 var usosMaximos = NormalizarUsosMaximos(dto.UsosMaximos);
                 if (usosMaximos.HasValue && usosMaximos.Value < cupon.UsosRealizados)
                     return ResultadoOperacion<CuponDto>.SetError(
                         $"Los usos máximos no pueden ser menores a los usos ya realizados ({cupon.UsosRealizados}).");
 
                 cupon.ValorDescuento = dto.ValorDescuento;
+                cupon.DescuentoMaximo = NormalizarDescuentoMaximo(cupon.TipoDescuento, dto.DescuentoMaximo);
                 cupon.MesesGratis = (short)dto.MesesGratis;
                 cupon.UsosMaximos = usosMaximos;
-                cupon.ValidoHasta = NormalizarValidoHasta(dto.ValidoHasta);
+                cupon.LimitePorUsuario = NormalizarLimite(dto.LimitePorUsuario);
+                cupon.FechaInicio = fechaInicio;
+                cupon.ValidoHasta = validoHasta;
                 cupon.Activo = dto.Activo;
+                cupon.Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion) ? null : dto.Descripcion.Trim();
 
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<CuponDto>.SetExito(cupon.ToDto());
@@ -151,7 +179,11 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 if (!cupon.Activo)
                     return ExitoValidacion(false, "Cupón inactivo.");
 
-                if (cupon.ValidoHasta.HasValue && cupon.ValidoHasta.Value < DateTime.UtcNow)
+                var ahora = DateTime.UtcNow;
+                if (cupon.FechaInicio.HasValue && cupon.FechaInicio.Value > ahora)
+                    return ExitoValidacion(false, "Este cupón aún no está vigente.");
+
+                if (cupon.ValidoHasta.HasValue && cupon.ValidoHasta.Value < ahora)
                     return ExitoValidacion(false, "Cupón vencido.");
 
                 if (cupon.UsosMaximos.HasValue && cupon.UsosRealizados >= cupon.UsosMaximos)
@@ -162,10 +194,10 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 if (vendedor == null)
                     return ExitoValidacion(false, "No tienes perfil de vendedor.");
 
-                var yaUsado = await _context.Suscripciones.AnyAsync(s =>
+                var usosDelVendedor = await _context.Suscripciones.CountAsync(s =>
                     s.VendedorId == vendedor.VendedorId && s.CuponId == cupon.CuponId);
-                if (yaUsado)
-                    return ExitoValidacion(false, "Ya usaste este cupón antes.");
+                if (cupon.LimitePorUsuario is int limite && usosDelVendedor >= limite)
+                    return ExitoValidacion(false, "Ya alcanzaste el límite de usos de este cupón.");
 
                 var planEntrada = await SuscripcionBeneficiosHelper.ObtenerPlanEntradaAsync(_context);
                 var esPlanEntrada = !dto.PlanId.HasValue || dto.PlanId == planEntrada?.PlanId;
@@ -232,18 +264,57 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 _ => null
             };
 
-        internal static decimal CalcularPrecioConDescuento(decimal precio, Cupon cupon) =>
-            cupon.TipoDescuento switch
+        private static string? ValidarTopeYLimite(
+            TipoDescuentoCupon tipo, decimal? descuentoMaximo, int? limitePorUsuario)
+        {
+            if (descuentoMaximo is < 0)
+                return "El tope del descuento no puede ser negativo.";
+            if (tipo != TipoDescuentoCupon.Porcentaje && descuentoMaximo is > 0)
+                return "El tope solo aplica cuando el descuento es un porcentaje.";
+            if (limitePorUsuario is < 1)
+                return "Los usos por vendedor deben ser al menos 1.";
+            return null;
+        }
+
+        private static string? ValidarFechas(DateTime? fechaInicio, DateTime? validoHasta)
+        {
+            if (fechaInicio.HasValue && validoHasta.HasValue && fechaInicio.Value > validoHasta.Value)
+                return "La fecha de inicio no puede ser posterior a la de vencimiento.";
+            return null;
+        }
+
+        internal static decimal CalcularPrecioConDescuento(decimal precio, Cupon cupon)
+        {
+            decimal descuento = cupon.TipoDescuento switch
             {
-                TipoDescuentoCupon.Porcentaje => Math.Round(precio * (1 - (cupon.ValorDescuento ?? 0) / 100), 2),
-                TipoDescuentoCupon.MontoFijo => Math.Max(0, precio - (cupon.ValorDescuento ?? 0)),
-                _ => precio
+                TipoDescuentoCupon.Porcentaje =>
+                    Math.Round(precio * ((cupon.ValorDescuento ?? 0) / 100m), 2),
+                TipoDescuentoCupon.MontoFijo =>
+                    Math.Round(cupon.ValorDescuento ?? 0, 2),
+                _ => 0
             };
 
-        private static DateTime? NormalizarValidoHasta(DateTime? fecha) =>
+            if (cupon.TipoDescuento == TipoDescuentoCupon.Porcentaje
+                && cupon.DescuentoMaximo is > 0)
+                descuento = Math.Min(descuento, cupon.DescuentoMaximo.Value);
+
+            return Math.Max(0, Math.Round(precio - descuento, 2));
+        }
+
+        private static DateTime? NormalizarFecha(DateTime? fecha) =>
             fecha.HasValue ? FechaHoraUtil.AUtc(fecha.Value) : null;
 
         private static int? NormalizarUsosMaximos(int? usosMaximos) =>
             usosMaximos is null or <= 0 ? null : usosMaximos;
+
+        private static int? NormalizarLimite(int? limite) =>
+            limite is null or <= 0 ? null : limite;
+
+        private static decimal? NormalizarDescuentoMaximo(TipoDescuentoCupon tipo, decimal? tope)
+        {
+            if (tipo != TipoDescuentoCupon.Porcentaje || tope is null or <= 0)
+                return null;
+            return Math.Round(tope.Value, 2);
+        }
     }
 }

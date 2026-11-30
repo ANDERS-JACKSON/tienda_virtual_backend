@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using TiendaVirtual.Dominio.Modelo.CatalogoXqm;
 
 namespace TiendaVirtual.Dominio.Utilidad
@@ -22,6 +24,34 @@ namespace TiendaVirtual.Dominio.Utilidad
             public decimal? PorcentajeDescuento { get; init; }
             public bool TieneDescuento => PrecioOriginal.HasValue && PrecioOriginal > PrecioActual;
         }
+
+        /// <summary>
+        /// La oferta específica de la variante gana sobre la oferta general del producto.
+        /// Si no hay específica vigente, usa la oferta general vigente más reciente.
+        /// </summary>
+        public static Oferta? Elegir(IEnumerable<Oferta>? ofertas, int? varianteId, DateTime? ahora = null)
+        {
+            if (ofertas == null) return null;
+            var now = ahora ?? DateTime.UtcNow;
+            var vigentes = ofertas.Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now);
+
+            if (varianteId is int id)
+            {
+                var especifica = vigentes
+                    .Where(o => EsDeVariante(o) && o.VariantesEnlazadas.Any(v => v.VarianteId == id))
+                    .OrderByDescending(o => o.OfertaId)
+                    .FirstOrDefault();
+                if (especifica != null) return especifica;
+            }
+
+            return vigentes
+                .Where(o => !EsDeVariante(o))
+                .OrderByDescending(o => o.OfertaId)
+                .FirstOrDefault();
+        }
+
+        public static bool EsDeVariante(Oferta oferta) =>
+            string.Equals(oferta.Alcance, Oferta.AlcanceVariante, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Devuelve el precio final para una variante, aplicando la oferta vigente si corresponde.

@@ -32,5 +32,7 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
 
         [MaxLength(150)]
         public string? DescripcionCorta { get; set; }
+
+        public List<int> AtributoValorIds { get; set; } = new();
     }
 }

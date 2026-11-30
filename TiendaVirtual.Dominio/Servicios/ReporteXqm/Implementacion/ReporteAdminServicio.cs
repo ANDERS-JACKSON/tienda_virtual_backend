@@ -10,7 +10,7 @@ using TiendaVirtual.Intercambio.Dto.Sistema;
 
 namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
 {
-    public class ReporteAdminServicio : IReporteAdminServicio
+    public partial class ReporteAdminServicio : IReporteAdminServicio
     {
         private const string CacheDashboardPrefix = "reporte_admin_dashboard_";
         private static readonly TimeSpan CacheDashboardDuracion = TimeSpan.FromMinutes(5);

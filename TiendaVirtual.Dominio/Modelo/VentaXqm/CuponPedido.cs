@@ -19,8 +19,17 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
 
         public decimal ValorDescuento { get; set; }
         public decimal? MontoMinimo { get; set; }
+
+        /// <summary>Tope en soles cuando el descuento es un porcentaje. Nulo si no hay tope.</summary>
+        public decimal? DescuentoMaximo { get; set; }
+
         public int? UsosMaximos { get; set; }
+
+        /// <summary>Cuántas órdenes no canceladas puede hacer el mismo cliente con este código.</summary>
+        public int? LimitePorUsuario { get; set; }
+
         public int UsosRealizados { get; set; }
+        public DateTime? FechaInicio { get; set; }
         public DateTime? ValidoHasta { get; set; }
         public bool Activo { get; set; }
 

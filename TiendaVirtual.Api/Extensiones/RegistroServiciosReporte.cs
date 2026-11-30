@@ -8,6 +8,7 @@ namespace TiendaVirtual.Api.Extensiones
         public static IServiceCollection AgregarServiciosReporte(this IServiceCollection services)
         {
             services.AddScoped<IReporteAdminServicio, ReporteAdminServicio>();
+            services.AddScoped<IReporteVendedorServicio, ReporteVendedorServicio>();
             return services;
         }
     }

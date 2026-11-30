@@ -22,5 +22,11 @@ namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
         /// Turnstile:Activo=true en el servidor (ver ITurnstileService).
         /// </summary>
         public string? TurnstileToken { get; set; }
+
+        /// <summary>
+        /// "admin" solo acepta cuentas ADMIN o VERIFICADOR (panel del subdominio).
+        /// Cualquier otro valor, o vacío, es el ingreso de la tienda y rechaza al personal.
+        /// </summary>
+        public string? Canal { get; set; }
     }
 }

@@ -23,5 +23,6 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public int CantidadDisponible { get; set; }
         public int CantidadReservada { get; set; }
         public int UmbralStockBajo { get; set; }
+        public List<int> AtributoValorIds { get; set; } = new();
     }
 }

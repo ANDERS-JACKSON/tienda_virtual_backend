@@ -13,6 +13,7 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public string? MetodoEnvioDescripcion { get; set; }
         public int? MetodoEnvioTiempoEstimadoDias { get; set; }
         public DireccionSnapshotDto DireccionEnvio { get; set; } = new();
+        public string? Notas { get; set; }
         public EnvioDto? Envio { get; set; }
         public List<ItemOrdenDto> Items { get; set; } = new();
     }

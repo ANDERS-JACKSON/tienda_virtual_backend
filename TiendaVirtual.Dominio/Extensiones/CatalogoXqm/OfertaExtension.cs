@@ -18,6 +18,8 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
             {
                 OfertaId = o.OfertaId,
                 ProductoId = o.ProductoId,
+                Alcance = string.IsNullOrWhiteSpace(o.Alcance) ? Oferta.AlcanceProducto : o.Alcance,
+                VarianteIds = o.VariantesEnlazadas?.Select(v => v.VarianteId).ToList() ?? new List<int>(),
                 Nombre = o.Nombre,
                 PorcentajeDescuento = o.PorcentajeDescuento,
                 PrecioOferta = o.PrecioOferta,

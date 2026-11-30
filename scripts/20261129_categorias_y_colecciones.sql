@@ -1,0 +1,157 @@
+-- Categorías al estilo del catálogo jerárquico (ruta, nivel, menú y SEO)
+-- y colecciones curadas, distintas de los productos destacados.
+
+ALTER TABLE xqm_catalogo.categoria
+    ADD COLUMN IF NOT EXISTS ruta varchar(400),
+    ADD COLUMN IF NOT EXISTS nivel smallint NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS mostrar_en_menu boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS meta_titulo varchar(160),
+    ADD COLUMN IF NOT EXISTS meta_descripcion varchar(300);
+
+INSERT INTO xqm_catalogo.categoria (categoria_padre_id, nombre, slug, descripcion, orden, activa, mostrar_en_menu, meta_titulo, meta_descripcion)
+SELECT p.categoria_id, v.nombre, v.slug, v.descripcion, v.orden, true, true, v.meta_titulo, v.meta_descripcion
+FROM (VALUES
+    ('ceramica', 'Vasijas', 'vasijas', 'Jarrones y vasijas pintados a mano.', 1, 'Vasijas de cerámica', 'Jarrones y vasijas de talleres del Perú.'),
+    ('ceramica', 'Platos y bowls', 'platos-y-bowls', 'Piezas de mesa en cerámica.', 2, 'Platos y bowls de cerámica', 'Bowls y platos de cerámica para la mesa.'),
+    ('textiles', 'Caminos de mesa', 'caminos-de-mesa', 'Caminos tejidos para el comedor.', 1, 'Caminos de mesa', 'Caminos de mesa tejidos a mano.'),
+    ('textiles', 'Mantelería', 'manteleria', 'Manteles y piezas para la mesa.', 2, 'Mantelería artesanal', 'Manteles y textiles para vestir la mesa.'),
+    ('joyeria-artesanal', 'Aretes', 'aretes', 'Aretes de plata y filigrana.', 1, 'Aretes artesanales', 'Aretes hechos a mano en plata y filigrana.'),
+    ('joyeria-artesanal', 'Collares', 'collares', 'Collares y gargantillas.', 2, 'Collares artesanales', 'Collares de talleres de joyería.'),
+    ('patrones-digitales', 'Patrones de crochet', 'patrones-de-crochet', 'PDF para tejer a crochet.', 1, 'Patrones de crochet', 'Patrones digitales de crochet en PDF.'),
+    ('patrones-digitales', 'Patrones de tejido', 'patrones-de-tejido', 'PDF para dos agujas.', 2, 'Patrones de tejido', 'Patrones digitales de tejido en PDF.')
+) AS v(padre, nombre, slug, descripcion, orden, meta_titulo, meta_descripcion)
+JOIN xqm_catalogo.categoria p ON p.slug = v.padre
+WHERE NOT EXISTS (SELECT 1 FROM xqm_catalogo.categoria c WHERE c.slug = v.slug);
+
+UPDATE xqm_catalogo.categoria SET
+    meta_titulo = 'Tejidos a crochet',
+    meta_descripcion = 'Chompas, chalinas, mantas, gorros, bolsos y amigurumi hechos a crochet.'
+WHERE slug = 'tejidos-a-crochet' AND meta_titulo IS NULL;
+
+UPDATE xqm_catalogo.categoria SET
+    meta_titulo = 'Cerámica peruana',
+    meta_descripcion = 'Vasijas, bowls y platos de cerámica de talleres del Perú.'
+WHERE slug = 'ceramica' AND meta_titulo IS NULL;
+
+UPDATE xqm_catalogo.categoria SET
+    meta_titulo = 'Joyería artesanal',
+    meta_descripcion = 'Aretes y collares de plata hechos a mano.'
+WHERE slug = 'joyeria-artesanal' AND meta_titulo IS NULL;
+
+UPDATE xqm_catalogo.categoria SET
+    meta_titulo = 'Textiles andinos',
+    meta_descripcion = 'Caminos de mesa y mantelería tejida a mano.'
+WHERE slug = 'textiles' AND meta_titulo IS NULL;
+
+UPDATE xqm_catalogo.categoria SET
+    meta_titulo = 'Patrones digitales',
+    meta_descripcion = 'Patrones en PDF de crochet y tejido.'
+WHERE slug = 'patrones-digitales' AND meta_titulo IS NULL;
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'vasijas' AND p.slug = 'jarron-pequeno-pintado-a-mano';
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'platos-y-bowls' AND p.slug = 'bowl-de-ceramica-de-chulucanas';
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'caminos-de-mesa' AND p.slug = 'camino-de-mesa-andino';
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'aretes' AND p.slug = 'aretes-de-filigrana-de-plata';
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'patrones-de-crochet' AND p.slug = 'patron-amigurumi-oso-andino';
+
+UPDATE xqm_catalogo.producto p
+SET categoria_id = c.categoria_id
+FROM xqm_catalogo.categoria c
+WHERE c.slug = 'patrones-de-tejido' AND p.slug = 'patron-chalina-facil';
+
+WITH RECURSIVE rama AS (
+    SELECT categoria_id, slug::varchar(400) AS ruta, 1 AS nivel
+    FROM xqm_catalogo.categoria
+    WHERE categoria_padre_id IS NULL
+    UNION ALL
+    SELECT c.categoria_id, (rama.ruta || '/' || c.slug)::varchar(400), rama.nivel + 1
+    FROM xqm_catalogo.categoria c
+    JOIN rama ON c.categoria_padre_id = rama.categoria_id
+)
+UPDATE xqm_catalogo.categoria c
+SET ruta = rama.ruta, nivel = rama.nivel
+FROM rama
+WHERE c.categoria_id = rama.categoria_id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_categoria_ruta ON xqm_catalogo.categoria (ruta);
+
+CREATE TABLE IF NOT EXISTS xqm_catalogo.coleccion (
+    coleccion_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    nombre varchar(150) NOT NULL,
+    slug varchar(150) NOT NULL,
+    descripcion varchar(500) NULL,
+    imagen_url varchar(500) NULL,
+    orden integer NOT NULL DEFAULT 0,
+    activa boolean NOT NULL DEFAULT true,
+    meta_titulo varchar(160) NULL,
+    meta_descripcion varchar(300) NULL,
+    fecha_creacion timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT uq_coleccion_slug UNIQUE (slug)
+);
+
+CREATE TABLE IF NOT EXISTS xqm_catalogo.coleccion_producto (
+    coleccion_id integer NOT NULL,
+    producto_id integer NOT NULL,
+    orden integer NOT NULL DEFAULT 0,
+    CONSTRAINT pk_coleccion_producto PRIMARY KEY (coleccion_id, producto_id),
+    CONSTRAINT fk_coleccion_producto_coleccion
+        FOREIGN KEY (coleccion_id) REFERENCES xqm_catalogo.coleccion (coleccion_id) ON DELETE CASCADE,
+    CONSTRAINT fk_coleccion_producto_producto
+        FOREIGN KEY (producto_id) REFERENCES xqm_catalogo.producto (producto_id) ON DELETE CASCADE
+);
+
+INSERT INTO xqm_catalogo.coleccion (nombre, slug, descripcion, orden, activa, meta_titulo, meta_descripcion)
+SELECT v.nombre, v.slug, v.descripcion, v.orden, true, v.meta_titulo, v.meta_descripcion
+FROM (VALUES
+    ('Regalos especiales', 'regalos-especiales', 'Piezas para regalar: joyas, gorros y bolsos hechos a mano.', 1, 'Regalos especiales', 'Regalos artesanales de los talleres del marketplace.'),
+    ('Decora tu hogar', 'decora-tu-hogar', 'Cerámica y textiles para la mesa y la casa.', 2, 'Decora tu hogar', 'Piezas de decoración hechas a mano.'),
+    ('Piezas exclusivas', 'piezas-exclusivas', 'Una selección corta de piezas de los talleres.', 3, 'Piezas exclusivas', 'Selección de piezas artesanales.'),
+    ('Mundo crochet', 'mundo-crochet', 'Tejidos a crochet y los patrones para hacerlos.', 4, 'Mundo crochet', 'Productos y patrones de crochet.')
+) AS v(nombre, slug, descripcion, orden, meta_titulo, meta_descripcion)
+WHERE NOT EXISTS (SELECT 1 FROM xqm_catalogo.coleccion c WHERE c.slug = v.slug);
+
+INSERT INTO xqm_catalogo.coleccion_producto (coleccion_id, producto_id, orden)
+SELECT c.coleccion_id, p.producto_id, v.orden
+FROM (VALUES
+    ('regalos-especiales', 'aretes-de-filigrana-de-plata', 1),
+    ('regalos-especiales', 'chullo-de-lana-de-alpaca', 2),
+    ('regalos-especiales', 'bolso-tejido-a-crochet', 3),
+    ('decora-tu-hogar', 'camino-de-mesa-andino', 1),
+    ('decora-tu-hogar', 'bowl-de-ceramica-de-chulucanas', 2),
+    ('decora-tu-hogar', 'jarron-pequeno-pintado-a-mano', 3),
+    ('decora-tu-hogar', 'manta-de-alpaca-tejida-a-mano', 4),
+    ('piezas-exclusivas', 'chalina-de-baby-alpaca', 1),
+    ('piezas-exclusivas', 'aretes-de-filigrana-de-plata', 2),
+    ('piezas-exclusivas', 'jarron-pequeno-pintado-a-mano', 3),
+    ('mundo-crochet', 'bolso-tejido-a-crochet', 1),
+    ('mundo-crochet', 'manta-de-alpaca-tejida-a-mano', 2),
+    ('mundo-crochet', 'patron-amigurumi-oso-andino', 3),
+    ('mundo-crochet', 'patron-chalina-facil', 4)
+) AS v(coleccion, producto, orden)
+JOIN xqm_catalogo.coleccion c ON c.slug = v.coleccion
+JOIN xqm_catalogo.producto p ON p.slug = v.producto
+WHERE NOT EXISTS (
+    SELECT 1 FROM xqm_catalogo.coleccion_producto cp
+    WHERE cp.coleccion_id = c.coleccion_id AND cp.producto_id = p.producto_id
+);
+
+SELECT 'categorias y colecciones listas' AS resultado;

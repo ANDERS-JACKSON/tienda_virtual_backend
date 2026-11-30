@@ -65,14 +65,22 @@ namespace TiendaVirtual.Dominio
         // Catalogo
         //----------------------------------------------------------------------
         public DbSet<Categoria> Categorias { get; set; } = null!;
+        public DbSet<Coleccion> Colecciones { get; set; } = null!;
+        public DbSet<ColeccionProducto> ColeccionProductos { get; set; } = null!;
         public DbSet<Producto> Productos { get; set; } = null!;
         public DbSet<OpcionVariante> OpcionesVariante { get; set; } = null!;
         public DbSet<VarianteProducto> VariantesProducto { get; set; } = null!;
         public DbSet<ImagenProducto> ImagenesProducto { get; set; } = null!;
         public DbSet<Stock> Stocks { get; set; } = null!;
         public DbSet<Oferta> Ofertas { get; set; } = null!;
+        public DbSet<OfertaVariante> OfertasVariante { get; set; } = null!;
         public DbSet<Favorito> Favoritos { get; set; } = null!;
         public DbSet<ProductoDestacado> ProductosDestacados { get; set; } = null!;
+        public DbSet<Atributo> Atributos { get; set; } = null!;
+        public DbSet<AtributoValor> AtributosValor { get; set; } = null!;
+        public DbSet<CategoriaAtributo> CategoriaAtributos { get; set; } = null!;
+        public DbSet<ProductoAtributoValor> ProductoAtributosValor { get; set; } = null!;
+        public DbSet<VarianteAtributoValor> VarianteAtributosValor { get; set; } = null!;
         //----------------------------------------------------------------------
         #endregion
 
@@ -84,6 +92,10 @@ namespace TiendaVirtual.Dominio
         public DbSet<ItemCarrito> ItemsCarrito { get; set; } = null!;
         public DbSet<CuponPedido> CuponesPedido { get; set; } = null!;
         public DbSet<MetodoEnvio> MetodosEnvio { get; set; } = null!;
+        public DbSet<PuntoRecojo> PuntosRecojo { get; set; } = null!;
+        public DbSet<ZonaEnvio> ZonasEnvio { get; set; } = null!;
+        public DbSet<ZonaEnvioCobertura> ZonasEnvioCobertura { get; set; } = null!;
+        public DbSet<TarifaEnvio> TarifasEnvio { get; set; } = null!;
         public DbSet<Orden> Ordenes { get; set; } = null!;
         public DbSet<Suborden> Subordenes { get; set; } = null!;
         public DbSet<ItemOrden> ItemsOrden { get; set; } = null!;
@@ -108,10 +120,9 @@ namespace TiendaVirtual.Dominio
         //----------------------------------------------------------------------
         public DbSet<ResenaProducto> ResenasProducto { get; set; } = null!;
         public DbSet<ResenaVendedor> ResenasVendedor { get; set; } = null!;
-        public DbSet<Reclamo> Reclamos { get; set; } = null!;
-        public DbSet<MensajeReclamo> MensajesReclamo { get; set; } = null!;
         public DbSet<Notificacion> Notificaciones { get; set; } = null!;
         public DbSet<MensajeContacto> MensajesContacto { get; set; } = null!;
+        public DbSet<LibroReclamacion> LibrosReclamacion { get; set; } = null!;
         //----------------------------------------------------------------------
         #endregion
 
@@ -124,6 +135,9 @@ namespace TiendaVirtual.Dominio
         public DbSet<AvisoBanner> AvisosBanner { get; set; } = null!;
         public DbSet<CarruselInicio> CarruselesInicio { get; set; } = null!;
         public DbSet<FranjaInicio> FranjasInicio { get; set; } = null!;
+        public DbSet<Pagina> Paginas { get; set; } = null!;
+        public DbSet<MenuItem> MenuItems { get; set; } = null!;
+        public DbSet<PreguntaFrecuente> PreguntasFrecuentes { get; set; } = null!;
         //----------------------------------------------------------------------
         #endregion
 
@@ -155,14 +169,22 @@ namespace TiendaVirtual.Dominio
 
             #region Catalogo
             modelBuilder.ApplyConfiguration(new CategoriaDB());
+            modelBuilder.ApplyConfiguration(new ColeccionDB());
+            modelBuilder.ApplyConfiguration(new ColeccionProductoDB());
             modelBuilder.ApplyConfiguration(new ProductoDB());
             modelBuilder.ApplyConfiguration(new OpcionVarianteDB());
             modelBuilder.ApplyConfiguration(new VarianteProductoDB());
             modelBuilder.ApplyConfiguration(new ImagenProductoDB());
             modelBuilder.ApplyConfiguration(new StockDB());
             modelBuilder.ApplyConfiguration(new OfertaDB());
+            modelBuilder.ApplyConfiguration(new OfertaVarianteDB());
             modelBuilder.ApplyConfiguration(new FavoritoDB());
             modelBuilder.ApplyConfiguration(new ProductoDestacadoDB());
+            modelBuilder.ApplyConfiguration(new AtributoDB());
+            modelBuilder.ApplyConfiguration(new AtributoValorDB());
+            modelBuilder.ApplyConfiguration(new CategoriaAtributoDB());
+            modelBuilder.ApplyConfiguration(new ProductoAtributoValorDB());
+            modelBuilder.ApplyConfiguration(new VarianteAtributoValorDB());
             #endregion
 
             #region Venta
@@ -170,6 +192,10 @@ namespace TiendaVirtual.Dominio
             modelBuilder.ApplyConfiguration(new ItemCarritoDB());
             modelBuilder.ApplyConfiguration(new CuponPedidoDB());
             modelBuilder.ApplyConfiguration(new MetodoEnvioDB());
+            modelBuilder.ApplyConfiguration(new PuntoRecojoDB());
+            modelBuilder.ApplyConfiguration(new ZonaEnvioDB());
+            modelBuilder.ApplyConfiguration(new ZonaEnvioCoberturaDB());
+            modelBuilder.ApplyConfiguration(new TarifaEnvioDB());
             modelBuilder.ApplyConfiguration(new OrdenDB());
             modelBuilder.ApplyConfiguration(new SubordenDB());
             modelBuilder.ApplyConfiguration(new ItemOrdenDB());
@@ -186,10 +212,9 @@ namespace TiendaVirtual.Dominio
             #region Soporte
             modelBuilder.ApplyConfiguration(new ResenaProductoDB());
             modelBuilder.ApplyConfiguration(new ResenaVendedorDB());
-            modelBuilder.ApplyConfiguration(new ReclamoDB());
-            modelBuilder.ApplyConfiguration(new MensajeReclamoDB());
             modelBuilder.ApplyConfiguration(new NotificacionDB());
             modelBuilder.ApplyConfiguration(new MensajeContactoDB());
+            modelBuilder.ApplyConfiguration(new LibroReclamacionDB());
             #endregion
 
             #region Configuracion
@@ -198,6 +223,9 @@ namespace TiendaVirtual.Dominio
             modelBuilder.ApplyConfiguration(new AvisoBannerDB());
             modelBuilder.ApplyConfiguration(new CarruselInicioDB());
             modelBuilder.ApplyConfiguration(new FranjaInicioDB());
+            modelBuilder.ApplyConfiguration(new PaginaDB());
+            modelBuilder.ApplyConfiguration(new MenuItemDB());
+            modelBuilder.ApplyConfiguration(new PreguntaFrecuenteDB());
             #endregion
 
             base.OnModelCreating(modelBuilder);

@@ -38,6 +38,18 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
         [Required]
         public string DireccionEnvio { get; set; } = null!;   // JSONB
 
+        /// <summary>domicilio o recojo.</summary>
+        public string ModalidadEntrega { get; set; } = "domicilio";
+
+        public int? PuntoRecojoId { get; set; }
+        public string? PuntoRecojoNombre { get; set; }
+        public string? PuntoRecojoDireccion { get; set; }
+        public string? PuntoRecojoHorario { get; set; }
+        public string? HorarioRecojoNota { get; set; }
+
+        [MaxLength(1000)]
+        public string? Notas { get; set; }
+
         [EnumValorValido]
         public TipoEstadoOrden Estado { get; set; }
 

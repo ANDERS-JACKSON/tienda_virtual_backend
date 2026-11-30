@@ -29,6 +29,19 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
 
         public bool RetiraOtraPersona { get; set; }
 
+        [MaxLength(20)]
+        public string? ModalidadEntrega { get; set; }
+
+        public int? PuntoRecojoId { get; set; }
+
+        [MaxLength(200)]
+        public string? HorarioRecojoNota { get; set; }
+
+        public int? MetodoEnvioId { get; set; }
+
+        [MaxLength(1000)]
+        public string? Notas { get; set; }
+
         [MaxLength(200)]
         public string? NombreReceptor { get; set; }
 

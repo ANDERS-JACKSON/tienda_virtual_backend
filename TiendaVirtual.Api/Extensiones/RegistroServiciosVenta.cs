@@ -10,6 +10,7 @@ namespace TiendaVirtual.Api.Extensiones
         {
             services.AddScoped<IDireccionServicio, DireccionServicio>();
             services.AddScoped<IMetodoEnvioServicio, MetodoEnvioServicio>();
+            services.AddScoped<IZonaEnvioServicio, ZonaEnvioServicio>();
             services.AddScoped<ICarritoServicio, CarritoServicio>();
             services.AddScoped<ICuponPedidoServicio, CuponPedidoServicio>();
             services.AddScoped<IOrdenServicio, OrdenServicio>();

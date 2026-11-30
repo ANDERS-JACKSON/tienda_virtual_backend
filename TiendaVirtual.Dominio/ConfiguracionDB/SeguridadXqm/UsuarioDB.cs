@@ -81,6 +81,18 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.SeguridadXqm
                 .HasColumnName("clave_temporal_expira")
                 .HasColumnType("timestamptz");
 
+            builder.Property(e => e.TokenActivacionHash)
+                .HasColumnName("token_activacion_hash")
+                .HasMaxLength(64);
+
+            builder.Property(e => e.TokenActivacionExpira)
+                .HasColumnName("token_activacion_expira")
+                .HasColumnType("timestamptz");
+
+            builder.Property(e => e.ActivadoEn)
+                .HasColumnName("activado_en")
+                .HasColumnType("timestamptz");
+
             builder.Property(e => e.Intentos2Fa)
                 .HasColumnName("intentos_2fa")
                 .HasDefaultValue((short)0);

@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using TiendaVirtual.Comun.Enumeracion;
 using TiendaVirtual.Dominio.Modelo.CatalogoXqm;
+using TiendaVirtual.Dominio.Utilidad;
 using TiendaVirtual.Intercambio.Dto.CatalogoXqm;
 using TiendaVirtual.Intercambio.Dto.Sistema;
 
@@ -66,6 +67,8 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
             producto.Slug = dto.Slug.Normalizar();
             producto.Descripcion = dto.Descripcion?.Normalizar_null();
             producto.DescripcionCorta = dto.DescripcionCorta?.Normalizar_null();
+            producto.MetaTitulo = dto.MetaTitulo?.Normalizar_null();
+            producto.MetaDescripcion = dto.MetaDescripcion?.Normalizar_null();
             producto.Material = dto.Material?.Normalizar_null();
             producto.Dimensiones = dto.Dimensiones?.Normalizar_null();
             producto.TieneVariantes = dto.TieneVariantes;
@@ -89,11 +92,9 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
         public static ProductoDto ToDto(this Producto p)
         {
             if (p == null) return null!;
-            var now = DateTime.UtcNow;
-            var ofertaVigente = p.Ofertas
-                .Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
-                .OrderByDescending(o => o.OfertaId)
-                .FirstOrDefault();
+            var variantes = p.Variantes ?? new List<VarianteProducto>();
+            var varianteDefecto = variantes.Where(v => v.Activa).OrderBy(v => v.VarianteId).FirstOrDefault();
+            var ofertaVigente = PrecioOfertaUtil.Elegir(p.Ofertas, varianteDefecto?.VarianteId);
 
             return new ProductoDto
             {
@@ -105,6 +106,8 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
                 Slug = p.Slug,
                 Descripcion = p.Descripcion,
                 DescripcionCorta = p.DescripcionCorta,
+                MetaTitulo = p.MetaTitulo,
+                MetaDescripcion = p.MetaDescripcion,
                 Material = p.Material,
                 Dimensiones = p.Dimensiones,
                 TieneVariantes = p.TieneVariantes,
@@ -117,7 +120,7 @@ namespace TiendaVirtual.Dominio.Extensiones.CatalogoXqm
                 Ventas = p.Ventas,
                 CalificacionPromedio = p.CalificacionPromedio,
                 TotalResenas = p.TotalResenas,
-                Variantes = p.Variantes.Select(v => v.ToDto()).ToList(),
+                Variantes = variantes.Select(v => v.ToDto()).ToList(),
                 Imagenes = p.Imagenes.OrderBy(i => i.Orden).Select(i => i.ToDto()).ToList(),
                 OfertaVigente = ofertaVigente?.ToDto()
             };

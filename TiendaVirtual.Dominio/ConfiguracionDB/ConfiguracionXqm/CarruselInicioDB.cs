@@ -35,6 +35,15 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.ConfiguracionXqm
                 .HasColumnName("texto_boton")
                 .HasMaxLength(80);
 
+            builder.Property(e => e.SoloImagen).HasColumnName("solo_imagen");
+            builder.Property(e => e.ImagenMovilUrl).HasColumnName("imagen_movil_url").HasMaxLength(500);
+            builder.Property(e => e.TextoAlt).HasColumnName("texto_alt").HasMaxLength(250);
+            builder.Property(e => e.TextoBotonSecundario).HasColumnName("texto_boton_secundario").HasMaxLength(80);
+            builder.Property(e => e.EnlaceSecundarioUrl).HasColumnName("enlace_secundario_url").HasMaxLength(500);
+            builder.Property(e => e.PosicionContenido).HasColumnName("posicion_contenido").HasMaxLength(20);
+            builder.Property(e => e.ColorTexto).HasColumnName("color_texto").HasMaxLength(10);
+            builder.Property(e => e.MostrarDegradado).HasColumnName("mostrar_degradado");
+
             builder.Property(e => e.Activo)
                 .HasColumnName("activo");
 

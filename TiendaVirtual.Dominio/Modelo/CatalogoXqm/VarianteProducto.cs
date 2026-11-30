@@ -38,5 +38,6 @@ namespace TiendaVirtual.Dominio.Modelo.CatalogoXqm
         public virtual Stock? Stock { get; set; }
         public virtual ICollection<ItemCarrito> ItemsCarrito { get; set; } = new List<ItemCarrito>();
         public virtual ICollection<ItemOrden> ItemsOrden { get; set; } = new List<ItemOrden>();
+        public virtual ICollection<VarianteAtributoValor> AtributosValor { get; set; } = new List<VarianteAtributoValor>();
     }
 }

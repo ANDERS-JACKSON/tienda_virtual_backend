@@ -15,6 +15,7 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.ConfiguracionXqm
             builder.Property(e => e.Zona).HasColumnName("zona").HasMaxLength(20).IsRequired();
             builder.Property(e => e.ImagenUrl).HasColumnName("imagen_url").HasMaxLength(500).IsRequired();
             builder.Property(e => e.Titulo).HasColumnName("titulo").HasMaxLength(80);
+            builder.Property(e => e.TextoAlt).HasColumnName("texto_alt").HasMaxLength(250);
             builder.Property(e => e.EnlaceUrl).HasColumnName("enlace_url").HasMaxLength(500).IsRequired();
             builder.Property(e => e.Activo).HasColumnName("activo").HasDefaultValue(true);
             builder.Property(e => e.Orden).HasColumnName("orden").HasDefaultValue(0);

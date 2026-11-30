@@ -64,7 +64,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     NombreTienda = p.Vendedor.NombreTienda,
                     VendedorId = p.VendedorId,
                     NombreCategoria = p.Categoria.Nombre,
-                    PrecioBase = p.PrecioBase,
+                    PrecioBase = p.Variantes.Where(v => v.Activa && v.Precio > 0).Select(v => (decimal?)v.Precio).Min()
+                        ?? p.PrecioBase,
                     StockDisponible = p.Variantes.Where(v => v.Activa && v.Stock != null)
                         .Sum(v => v.Stock!.CantidadDisponible),
                     ImagenPrincipalUrl = p.Imagenes.OrderByDescending(i => i.EsPrincipal)

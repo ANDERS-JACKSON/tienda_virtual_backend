@@ -58,14 +58,21 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (dto.MontoMinimo is < 0)
                     return ResultadoOperacion<CuponPedidoDto>.SetError("El monto mínimo no puede ser negativo.");
 
+                var errorTope = ValidarTopeYLimite(tipo, dto.DescuentoMaximo, dto.LimitePorUsuario);
+                if (errorTope != null)
+                    return ResultadoOperacion<CuponPedidoDto>.SetError(errorTope);
+
                 var cupon = new CuponPedido
                 {
                     Codigo = codigo,
                     TipoDescuento = tipo,
                     ValorDescuento = Math.Round(dto.ValorDescuento, 2),
                     MontoMinimo = dto.MontoMinimo.HasValue ? Math.Round(dto.MontoMinimo.Value, 2) : null,
+                    DescuentoMaximo = NormalizarDescuentoMaximo(tipo, dto.DescuentoMaximo),
                     UsosMaximos = NormalizarUsosMaximos(dto.UsosMaximos),
+                    LimitePorUsuario = NormalizarLimite(dto.LimitePorUsuario),
                     UsosRealizados = 0,
+                    FechaInicio = NormalizarValidoHasta(dto.FechaInicio),
                     ValidoHasta = NormalizarValidoHasta(dto.ValidoHasta),
                     Activo = true,
                     RequiereAutenticacion = dto.RequiereAutenticacion,
@@ -102,6 +109,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (dto.MontoMinimo is < 0)
                     return ResultadoOperacion<CuponPedidoDto>.SetError("El monto mínimo no puede ser negativo.");
 
+                var errorTope = ValidarTopeYLimite(cupon.TipoDescuento, dto.DescuentoMaximo, dto.LimitePorUsuario);
+                if (errorTope != null)
+                    return ResultadoOperacion<CuponPedidoDto>.SetError(errorTope);
+
                 var usosMax = NormalizarUsosMaximos(dto.UsosMaximos);
                 if (usosMax.HasValue && usosMax.Value < cupon.UsosRealizados)
                     return ResultadoOperacion<CuponPedidoDto>.SetError(
@@ -109,7 +120,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 cupon.ValorDescuento = Math.Round(dto.ValorDescuento, 2);
                 cupon.MontoMinimo = dto.MontoMinimo.HasValue ? Math.Round(dto.MontoMinimo.Value, 2) : null;
+                cupon.DescuentoMaximo = NormalizarDescuentoMaximo(cupon.TipoDescuento, dto.DescuentoMaximo);
                 cupon.UsosMaximos = usosMax;
+                cupon.LimitePorUsuario = NormalizarLimite(dto.LimitePorUsuario);
+                cupon.FechaInicio = NormalizarValidoHasta(dto.FechaInicio);
                 cupon.ValidoHasta = NormalizarValidoHasta(dto.ValidoHasta);
                 cupon.Activo = dto.Activo;
                 cupon.RequiereAutenticacion = dto.RequiereAutenticacion;
@@ -175,6 +189,28 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 _ => null
             };
 
+        private static string? ValidarTopeYLimite(
+            TipoDescuentoCupon tipo, decimal? descuentoMaximo, int? limitePorUsuario)
+        {
+            if (descuentoMaximo is < 0)
+                return "El tope del descuento no puede ser negativo.";
+            if (tipo != TipoDescuentoCupon.Porcentaje && descuentoMaximo is > 0)
+                return "El tope solo aplica cuando el descuento es un porcentaje.";
+            if (limitePorUsuario is < 1)
+                return "Los usos por cliente deben ser al menos 1.";
+            return null;
+        }
+
+        private static decimal? NormalizarDescuentoMaximo(TipoDescuentoCupon tipo, decimal? tope)
+        {
+            if (tipo != TipoDescuentoCupon.Porcentaje || tope is null or <= 0)
+                return null;
+            return Math.Round(tope.Value, 2);
+        }
+
+        private static int? NormalizarLimite(int? limite) =>
+            limite is null or <= 0 ? null : limite;
+
         private static int? NormalizarUsosMaximos(int? usos) =>
             usos is null or <= 0 ? null : usos;
 
@@ -192,8 +228,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             },
             ValorDescuento = c.ValorDescuento,
             MontoMinimo = c.MontoMinimo,
+            DescuentoMaximo = c.DescuentoMaximo,
             UsosMaximos = c.UsosMaximos,
+            LimitePorUsuario = c.LimitePorUsuario,
             UsosRealizados = c.UsosRealizados,
+            FechaInicio = c.FechaInicio,
             ValidoHasta = c.ValidoHasta,
             Activo = c.Activo,
             RequiereAutenticacion = c.RequiereAutenticacion,

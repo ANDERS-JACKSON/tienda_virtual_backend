@@ -25,11 +25,11 @@ namespace TiendaVirtual.Api.Controllers.CatalogoXqm
         // ─────────────── LISTADO Y DETALLE ───────────────
         [HttpGet("mis-productos")]
         public async Task<ActionResult<ResultadoOperacion<PaginacionRespuestaDto<ProductoDto>>>> MisProductos(
-            [FromQuery] int pagina = 1, [FromQuery] int tamanioPagina = 12)
+            [FromQuery] int pagina = 1, [FromQuery] int tamanioPagina = 12, [FromQuery] int? estado = null)
         {
             var uid = ObtenerUsuarioId();
             if (uid == null) return Unauthorized();
-            var r = await _servicio.ListarMisProductosAsync(uid.Value, pagina, tamanioPagina);
+            var r = await _servicio.ListarMisProductosAsync(uid.Value, pagina, tamanioPagina, estado);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

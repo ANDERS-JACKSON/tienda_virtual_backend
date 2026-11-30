@@ -20,11 +20,22 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public List<int>? CategoriaIds { get; set; }
 
         public int? VendedorId { get; set; }
+
+        /// <summary>Varias tiendas (OR). Query: vendedorIds=1&amp;vendedorIds=2</summary>
+        public List<int>? VendedorIds { get; set; }
+
+        /// <summary>Solo productos de esta colección curada.</summary>
+        public int? ColeccionId { get; set; }
         public string? Busqueda { get; set; }
         public decimal? PrecioMin { get; set; }
         public decimal? PrecioMax { get; set; }
         public int? TipoProducto { get; set; }    // 1=FISICO, 2=PATRON
         public bool? SoloConOferta { get; set; }
+
+        /// <summary>
+        /// Outlet: solo ofertas vigentes con porcentaje de descuento mayor o igual a este valor.
+        /// </summary>
+        public int? DescuentoMinimoPorcentaje { get; set; }
 
         /// <summary>
         /// Si true, solo productos con FechaPublicacion en los últimos N días (ver DiasNovedad).
@@ -39,5 +50,12 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         /// "mejor_calificados", "novedades", "relevancia"
         /// </summary>
         public string? OrdenarPor { get; set; }
+
+        /// <summary>
+        /// Filtros de atributo repetidos como "slug:valorSlug".
+        /// Query: atributoFiltros=color:rojo&amp;atributoFiltros=talla:m
+        /// Varios valores del mismo slug son OR; slugs distintos son AND.
+        /// </summary>
+        public List<string>? AtributoFiltros { get; set; }
     }
 }

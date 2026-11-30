@@ -69,6 +69,34 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VentaXqm
                 .HasColumnType("jsonb")
                 .IsRequired();
 
+            builder.Property(e => e.ModalidadEntrega)
+                .HasColumnName("modalidad_entrega")
+                .HasMaxLength(20)
+                .IsRequired();
+
+            builder.Property(e => e.PuntoRecojoId)
+                .HasColumnName("punto_recojo_id");
+
+            builder.Property(e => e.PuntoRecojoNombre)
+                .HasColumnName("punto_recojo_nombre")
+                .HasMaxLength(150);
+
+            builder.Property(e => e.PuntoRecojoDireccion)
+                .HasColumnName("punto_recojo_direccion")
+                .HasMaxLength(400);
+
+            builder.Property(e => e.PuntoRecojoHorario)
+                .HasColumnName("punto_recojo_horario")
+                .HasMaxLength(200);
+
+            builder.Property(e => e.HorarioRecojoNota)
+                .HasColumnName("horario_recojo_nota")
+                .HasMaxLength(200);
+
+            builder.Property(e => e.Notas)
+                .HasColumnName("notas")
+                .HasMaxLength(1000);
+
             builder.Property(e => e.Estado)
                 .HasConversion<short>()
                 .HasColumnType("int2")

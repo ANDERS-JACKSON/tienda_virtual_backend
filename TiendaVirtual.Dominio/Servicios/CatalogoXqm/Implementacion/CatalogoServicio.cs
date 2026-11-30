@@ -57,65 +57,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                                 p.Vendedor.Estado == TipoEstadoVendedor.Activo)
                     .DondeVendedorTienePlanActivo(_context, now);
 
-                // Filtro por categoría(s): cada id incluye subcategorías (OR)
-                var idsCategoriaSolicitados = new List<int>();
-                if (filtros.CategoriaIds is { Count: > 0 })
-                    idsCategoriaSolicitados.AddRange(filtros.CategoriaIds);
-                else if (filtros.CategoriaId.HasValue)
-                    idsCategoriaSolicitados.Add(filtros.CategoriaId.Value);
-
-                if (idsCategoriaSolicitados.Count > 0)
-                {
-                    var ids = await ObtenerCategoriasConDescendientesAsync(idsCategoriaSolicitados);
-                    query = query.Where(p => ids.Contains(p.CategoriaId));
-                }
-
-                if (filtros.VendedorId.HasValue)
-                    query = query.Where(p => p.VendedorId == filtros.VendedorId);
-
-                if (!string.IsNullOrWhiteSpace(filtros.Busqueda))
-                {
-                    var b = filtros.Busqueda.Trim().ToLower();
-                    query = query.Where(p =>
-                        p.Nombre.ToLower().Contains(b) ||
-                        (p.DescripcionCorta != null && p.DescripcionCorta.ToLower().Contains(b)) ||
-                        p.Vendedor.NombreTienda.ToLower().Contains(b));
-                }
-
-                if (filtros.PrecioMin.HasValue)
-                {
-                    var min = filtros.PrecioMin.Value;
-                    query = query.Where(p =>
-                        (p.Variantes.Any(v => v.Activa)
-                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                            : (p.PrecioBase ?? 0)) >= min);
-                }
-
-                if (filtros.PrecioMax.HasValue)
-                {
-                    var max = filtros.PrecioMax.Value;
-                    query = query.Where(p =>
-                        (p.Variantes.Any(v => v.Activa)
-                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                            : (p.PrecioBase ?? 0)) <= max);
-                }
-
-                if (filtros.TipoProducto.HasValue)
-                    query = query.Where(p => (int)p.Tipo == filtros.TipoProducto);
-
-                if (filtros.SoloConOferta == true)
-                {
-                    query = query.Where(p => p.Ofertas.Any(o =>
-                        o.Activa && o.FechaInicio <= now && o.FechaFin >= now));
-                }
-
-                if (filtros.SoloNovedades == true)
-                {
-                    var dias = filtros.DiasNovedad is > 0 and <= 90 ? filtros.DiasNovedad.Value : 30;
-                    var desde = now.AddDays(-dias);
-                    query = query.Where(p =>
-                        p.FechaPublicacion != null && p.FechaPublicacion >= desde);
-                }
+                query = await AplicarFiltrosPublicosAsync(query, filtros, now, filtrarPorTienda: true);
 
                 // Precio efectivo = min variante activa o PrecioBase (mismo criterio que el filtro)
                 query = filtros.OrdenarPor switch
@@ -185,7 +127,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .Include(p => p.Categoria)
                     .Include(p => p.Variantes).ThenInclude(v => v.Stock)
                     .Include(p => p.Imagenes)
-                    .Include(p => p.Ofertas)
+                    .Include(p => p.Ofertas).ThenInclude(o => o.VariantesEnlazadas)
                     .FirstOrDefaultAsync(p => p.Slug == slug && p.Estado == TipoEstadoProducto.Activo);
 
                 if (producto == null)
@@ -210,10 +152,6 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .ExecuteUpdateAsync(s => s.SetProperty(p => p.Vistas, p => p.Vistas + 1));
 
                 var now = DateTime.UtcNow;
-                var ofertaVigente = producto.Ofertas
-                    .Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
-                    .OrderByDescending(o => o.OfertaId)
-                    .FirstOrDefault();
 
                 var tieneStock = producto.Tipo == TipoProducto.Patron ||
                                  producto.Variantes.Any(v => v.Stock != null && v.Stock.CantidadDisponible > 0);
@@ -221,6 +159,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 // Detalle: usa la variante por defecto (primera creada) para el precio mostrado
                 // al cargar. El frontend recalcula al cambiar de variante.
                 var variantePorDefecto = producto.ObtenerVariantePorDefecto();
+                var ofertaVigente = PrecioOfertaUtil.Elegir(producto.Ofertas, variantePorDefecto?.VarianteId, now);
                 var precioVariantePorDefecto = variantePorDefecto?.Precio ?? producto.PrecioBase ?? 0;
                 var esProductoSinVariantesReales = !producto.Variantes.Any(v => v.Activa)
                     || producto.Variantes.Count(v => v.Activa) == 1;
@@ -239,6 +178,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     Slug = producto.Slug,
                     Descripcion = producto.Descripcion,
                     DescripcionCorta = producto.DescripcionCorta,
+                    MetaTitulo = producto.MetaTitulo,
+                    MetaDescripcion = producto.MetaDescripcion,
                     Material = producto.Material,
                     Dimensiones = producto.Dimensiones,
                     TieneVariantes = producto.TieneVariantesComprables(),
@@ -251,6 +192,11 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 
                     Categoria = producto.Categoria.ToDto(),
                     Vendedor = producto.Vendedor.ToTiendaPublicaDto(totalProductosVendedor),
+                    OfertasVigentes = producto.Ofertas
+                        .Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
+                        .OrderByDescending(o => o.OfertaId)
+                        .Select(o => o.ToDto())
+                        .ToList(),
                     Variantes = producto.Variantes.Where(v => v.Activa)
                         .Select(v => v.ToPublicDto(producto.Tipo))
                         .ToList(),
@@ -337,6 +283,142 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         // ─────────────────────────────────────────────────────
         // HELPERS PRIVADOS
         // ─────────────────────────────────────────────────────
+        /// <summary>
+        /// Filtros del listado público. Las facetas de tienda usan el mismo criterio
+        /// sin recortar por vendedor, para que el número de cada tienda sea el de esa página.
+        /// </summary>
+        private async Task<IQueryable<Producto>> AplicarFiltrosPublicosAsync(
+            IQueryable<Producto> query,
+            FiltrosCatalogoDto filtros,
+            DateTime now,
+            bool filtrarPorTienda)
+        {
+            var idsCategoriaSolicitados = new List<int>();
+            if (filtros.CategoriaIds is { Count: > 0 })
+                idsCategoriaSolicitados.AddRange(filtros.CategoriaIds);
+            else if (filtros.CategoriaId.HasValue)
+                idsCategoriaSolicitados.Add(filtros.CategoriaId.Value);
+
+            if (idsCategoriaSolicitados.Count > 0)
+            {
+                var ids = await ObtenerCategoriasConDescendientesAsync(idsCategoriaSolicitados);
+                query = query.Where(p => ids.Contains(p.CategoriaId));
+            }
+
+            if (filtrarPorTienda)
+            {
+                if (filtros.VendedorIds is { Count: > 0 })
+                    query = query.Where(p => filtros.VendedorIds.Contains(p.VendedorId));
+                else if (filtros.VendedorId.HasValue)
+                    query = query.Where(p => p.VendedorId == filtros.VendedorId);
+            }
+
+            if (filtros.ColeccionId.HasValue)
+            {
+                var coleccionId = filtros.ColeccionId.Value;
+                query = query.Where(p => _context.ColeccionProductos.Any(cp =>
+                    cp.ColeccionId == coleccionId && cp.ProductoId == p.ProductoId));
+            }
+
+            if (!string.IsNullOrWhiteSpace(filtros.Busqueda))
+            {
+                var b = filtros.Busqueda.Trim().ToLower();
+                query = query.Where(p =>
+                    p.Nombre.ToLower().Contains(b) ||
+                    (p.DescripcionCorta != null && p.DescripcionCorta.ToLower().Contains(b)) ||
+                    p.Vendedor.NombreTienda.ToLower().Contains(b));
+            }
+
+            if (filtros.PrecioMin.HasValue)
+            {
+                var min = filtros.PrecioMin.Value;
+                query = query.Where(p =>
+                    (p.Variantes.Any(v => v.Activa)
+                        ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
+                        : (p.PrecioBase ?? 0)) >= min);
+            }
+
+            if (filtros.PrecioMax.HasValue)
+            {
+                var max = filtros.PrecioMax.Value;
+                query = query.Where(p =>
+                    (p.Variantes.Any(v => v.Activa)
+                        ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
+                        : (p.PrecioBase ?? 0)) <= max);
+            }
+
+            if (filtros.TipoProducto.HasValue)
+                query = query.Where(p => (int)p.Tipo == filtros.TipoProducto);
+
+            if (filtros.SoloConOferta == true)
+            {
+                query = query.Where(p => p.Ofertas.Any(o =>
+                    o.Activa && o.FechaInicio <= now && o.FechaFin >= now));
+            }
+
+            if (filtros.DescuentoMinimoPorcentaje is > 0 and <= 99)
+            {
+                var minimo = filtros.DescuentoMinimoPorcentaje.Value;
+                query = query.Where(p => p.Ofertas.Any(o =>
+                    o.Activa && o.FechaInicio <= now && o.FechaFin >= now
+                    && o.PorcentajeDescuento != null && o.PorcentajeDescuento >= minimo));
+            }
+
+            if (filtros.SoloNovedades == true)
+            {
+                var dias = filtros.DiasNovedad is > 0 and <= 90 ? filtros.DiasNovedad.Value : 30;
+                var desde = now.AddDays(-dias);
+                query = query.Where(p =>
+                    p.FechaPublicacion != null && p.FechaPublicacion >= desde);
+            }
+
+            query = AplicarFiltrosAtributo(query, ParseAtributoFiltros(filtros.AtributoFiltros));
+
+            return query;
+        }
+
+        private static List<(string Slug, List<string> Valores)> ParseAtributoFiltros(List<string>? raw)
+        {
+            if (raw is not { Count: > 0 }) return new List<(string, List<string>)>();
+
+            return raw
+                .Select(x => x?.Trim())
+                .Where(x => !string.IsNullOrWhiteSpace(x) && x!.Contains(':'))
+                .Select(x =>
+                {
+                    var i = x!.IndexOf(':');
+                    return (Slug: x[..i].Trim().ToLowerInvariant(), Valor: x[(i + 1)..].Trim().ToLowerInvariant());
+                })
+                .Where(x => x.Slug.Length > 0 && x.Valor.Length > 0)
+                .GroupBy(x => x.Slug)
+                .Select(g => (g.Key, g.Select(x => x.Valor).Distinct().ToList()))
+                .ToList();
+        }
+
+        private static IQueryable<Producto> AplicarFiltrosAtributo(
+            IQueryable<Producto> query,
+            List<(string Slug, List<string> Valores)> filtros,
+            string? excluirSlug = null)
+        {
+            foreach (var filtro in filtros)
+            {
+                if (excluirSlug != null && string.Equals(filtro.Slug, excluirSlug, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var slug = filtro.Slug;
+                var valores = filtro.Valores;
+                query = query.Where(p =>
+                    p.AtributosValor.Any(av =>
+                        av.AtributoValor.Atributo.Slug == slug &&
+                        valores.Contains(av.AtributoValor.Slug))
+                    || p.Variantes.Any(v =>
+                        v.Activa &&
+                        v.AtributosValor.Any(av =>
+                            av.AtributoValor.Atributo.Slug == slug &&
+                            valores.Contains(av.AtributoValor.Slug))));
+            }
+            return query;
+        }
+
         private async Task<List<int>> ObtenerCategoriaConDescendientesAsync(int categoriaId)
         {
             var set = await ObtenerCategoriasConDescendientesAsync(new[] { categoriaId });
@@ -345,7 +427,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 
         private async Task<HashSet<int>> ObtenerCategoriasConDescendientesAsync(IEnumerable<int> categoriaIds)
         {
-            const string cacheKey = "todas_categorias_jerarquia_v2";
+            const string cacheKey = "todas_categorias_jerarquia_v3";
             var jerarquia = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
@@ -383,25 +465,138 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             public int? CategoriaPadreId { get; set; }
         }
 
-        private async Task<Dictionary<int, Oferta>> ObtenerOfertasVigentesAsync(List<int> productosIds)
+        private async Task<HashSet<int>> ObtenerCategoriasConAncestrosAsync(IEnumerable<int> categoriaIds)
         {
-            if (productosIds.Count == 0) return new Dictionary<int, Oferta>();
+            const string cacheKey = "todas_categorias_jerarquia_v3";
+            var jerarquia = await _cache.GetOrCreateAsync(cacheKey, async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
+                return await _context.Categorias.AsNoTracking()
+                    .Select(c => new CategoriaNodoId
+                    {
+                        CategoriaId = c.CategoriaId,
+                        CategoriaPadreId = c.CategoriaPadreId,
+                    })
+                    .ToListAsync();
+            }) ?? new List<CategoriaNodoId>();
+
+            var porId = jerarquia.ToDictionary(c => c.CategoriaId);
+            var resultado = new HashSet<int>();
+            foreach (var categoriaId in categoriaIds.Distinct())
+            {
+                var actual = categoriaId;
+                while (resultado.Add(actual) && porId.TryGetValue(actual, out var nodo) && nodo.CategoriaPadreId is int padre)
+                    actual = padre;
+            }
+            return resultado;
+        }
+
+        private async Task<List<FacetaAtributoDto>> ObtenerFacetasAtributoAsync(
+            IQueryable<Producto> queryConFiltros,
+            FiltrosCatalogoDto filtros)
+        {
+            var idsCategoria = new List<int>();
+            if (filtros.CategoriaIds is { Count: > 0 })
+                idsCategoria.AddRange(filtros.CategoriaIds);
+            else if (filtros.CategoriaId.HasValue)
+                idsCategoria.Add(filtros.CategoriaId.Value);
+
+            IQueryable<Atributo> atributosQuery = _context.Atributos.AsNoTracking()
+                .Where(a => a.Activo && a.UsarEnFiltro);
+
+            if (idsCategoria.Count > 0)
+            {
+                var ids = await ObtenerCategoriasConDescendientesAsync(idsCategoria);
+                ids.UnionWith(await ObtenerCategoriasConAncestrosAsync(idsCategoria));
+                atributosQuery = atributosQuery.Where(a =>
+                    a.Categorias.Any(ca => ids.Contains(ca.CategoriaId)));
+            }
+
+            var atributos = await atributosQuery
+                .Include(a => a.Valores.Where(v => v.Activo))
+                .OrderBy(a => a.Orden).ThenBy(a => a.Nombre)
+                .ToListAsync();
+            if (atributos.Count == 0)
+                return new List<FacetaAtributoDto>();
+
+            var productoIds = queryConFiltros.Select(p => p.ProductoId);
+            var atributoIds = atributos.Select(a => a.AtributoId).ToList();
+            var seleccionados = ParseAtributoFiltros(filtros.AtributoFiltros)
+                .ToDictionary(x => x.Slug, x => x.Valores.ToHashSet(), StringComparer.OrdinalIgnoreCase);
+
+            var conteosProducto = await _context.ProductoAtributosValor.AsNoTracking()
+                .Where(pv => productoIds.Contains(pv.ProductoId)
+                    && atributoIds.Contains(pv.AtributoValor.AtributoId)
+                    && pv.AtributoValor.Activo)
+                .GroupBy(pv => pv.AtributoValorId)
+                .Select(g => new { AtributoValorId = g.Key, Total = g.Select(x => x.ProductoId).Distinct().Count() })
+                .ToDictionaryAsync(x => x.AtributoValorId, x => x.Total);
+
+            var conteosVariante = await _context.VarianteAtributosValor.AsNoTracking()
+                .Where(vv => vv.Variante.Activa
+                    && productoIds.Contains(vv.Variante.ProductoId)
+                    && atributoIds.Contains(vv.AtributoValor.AtributoId)
+                    && vv.AtributoValor.Activo)
+                .GroupBy(vv => vv.AtributoValorId)
+                .Select(g => new { AtributoValorId = g.Key, Total = g.Select(x => x.Variante.ProductoId).Distinct().Count() })
+                .ToDictionaryAsync(x => x.AtributoValorId, x => x.Total);
+
+            var facetas = new List<FacetaAtributoDto>();
+            foreach (var atributo in atributos)
+            {
+                seleccionados.TryGetValue(atributo.Slug, out var valoresSel);
+                var valores = atributo.Valores
+                    .OrderBy(v => v.Orden).ThenBy(v => v.Valor)
+                    .Select(v =>
+                    {
+                        conteosProducto.TryGetValue(v.AtributoValorId, out var deProducto);
+                        conteosVariante.TryGetValue(v.AtributoValorId, out var deVariante);
+                        return new FacetaAtributoValorDto
+                        {
+                            Slug = v.Slug,
+                            Nombre = v.Valor,
+                            CodigoHex = v.CodigoHex,
+                            Total = Math.Max(deProducto, deVariante),
+                            Seleccionado = valoresSel?.Contains(v.Slug) == true
+                        };
+                    })
+                    .Where(v => v.Total > 0 || v.Seleccionado)
+                    .ToList();
+
+                if (valores.Count == 0) continue;
+                facetas.Add(new FacetaAtributoDto
+                {
+                    Slug = atributo.Slug,
+                    Nombre = atributo.Nombre,
+                    Tipo = atributo.Tipo,
+                    Nivel = atributo.Nivel,
+                    Valores = valores
+                });
+            }
+
+            return facetas;
+        }
+
+        private async Task<Dictionary<int, List<Oferta>>> ObtenerOfertasVigentesAsync(List<int> productosIds)
+        {
+            if (productosIds.Count == 0) return new Dictionary<int, List<Oferta>>();
             var now = DateTime.UtcNow;
             var ofertas = await _context.Ofertas
                 .AsNoTracking()
+                .Include(o => o.VariantesEnlazadas)
                 .Where(o => productosIds.Contains(o.ProductoId) &&
                             o.Activa && o.FechaInicio <= now && o.FechaFin >= now)
                 .OrderByDescending(o => o.OfertaId)
                 .ToListAsync();
-            return ofertas.GroupBy(o => o.ProductoId).ToDictionary(g => g.Key, g => g.First());
+            return ofertas.GroupBy(o => o.ProductoId).ToDictionary(g => g.Key, g => g.ToList());
         }
 
-        private static ProductoListadoDto MapearAListadoDto(Producto p, Dictionary<int, Oferta> ofertas)
+        private static ProductoListadoDto MapearAListadoDto(Producto p, Dictionary<int, List<Oferta>> ofertas)
         {
             var imgPrincipal = p.Imagenes.FirstOrDefault(i => i.EsPrincipal)?.Url
                              ?? p.Imagenes.OrderBy(i => i.Orden).FirstOrDefault()?.Url;
 
-            ofertas.TryGetValue(p.ProductoId, out var oferta);
+            ofertas.TryGetValue(p.ProductoId, out var ofertasProducto);
             var tieneStock = p.Tipo == TipoProducto.Patron ||
                              p.Variantes.Any(v => v.Stock != null && v.Stock.CantidadDisponible > 0);
 
@@ -409,6 +604,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             var variantePorDefecto = p.ObtenerVariantePorDefecto();
             var precioVariantePorDefecto = variantePorDefecto?.Precio ?? p.PrecioBase ?? 0;
             var soloUnaVariante = p.Variantes.Count(v => v.Activa) <= 1;
+            var oferta = PrecioOfertaUtil.Elegir(ofertasProducto, variantePorDefecto?.VarianteId);
             var precioCalc = PrecioOfertaUtil.Calcular(
                 precioVariantePorDefecto, oferta, soloUnaVariante);
 
@@ -438,6 +634,47 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 TieneStock = tieneStock,
                 FechaPublicacion = p.FechaPublicacion
             };
+        }
+
+        public async Task<ResultadoOperacion<FacetasCatalogoDto>> FacetasAsync(FiltrosCatalogoDto filtros)
+        {
+            try
+            {
+                var now = DateTime.UtcNow;
+                var query = _context.Productos.AsNoTracking()
+                    .Where(p => p.Estado == TipoEstadoProducto.Activo &&
+                                p.Vendedor.Estado == TipoEstadoVendedor.Activo)
+                    .DondeVendedorTienePlanActivo(_context, now);
+
+                // Misma restricción que el listado (oferta, outlet, patrón, precio, categoría).
+                // La tienda no se filtra aquí: cada número es cuántos productos de esa tienda
+                // entran en la página actual, y al marcarla coincide con el total de artículos.
+                query = await AplicarFiltrosPublicosAsync(query, filtros, now, filtrarPorTienda: false);
+
+                var tiendas = await query
+                    .GroupBy(p => new { p.VendedorId, p.Vendedor.NombreTienda })
+                    .Select(g => new FacetaTiendaDto
+                    {
+                        VendedorId = g.Key.VendedorId,
+                        Nombre = g.Key.NombreTienda,
+                        Total = g.Count()
+                    })
+                    .OrderBy(t => t.Nombre)
+                    .ToListAsync();
+
+                var atributos = await ObtenerFacetasAtributoAsync(query, filtros);
+
+                return ResultadoOperacion<FacetasCatalogoDto>.SetExito(new FacetasCatalogoDto
+                {
+                    Tiendas = tiendas,
+                    Atributos = atributos
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error calculando facetas del catálogo.");
+                return ResultadoOperacion<FacetasCatalogoDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
         }
     }
 }

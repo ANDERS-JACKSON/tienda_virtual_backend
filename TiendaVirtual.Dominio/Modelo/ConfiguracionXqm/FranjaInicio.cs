@@ -15,6 +15,7 @@ namespace TiendaVirtual.Dominio.Modelo.ConfiguracionXqm
         public string Zona { get; set; } = null!;
         public string ImagenUrl { get; set; } = null!;
         public string? Titulo { get; set; }
+        public string? TextoAlt { get; set; }
         public string EnlaceUrl { get; set; } = null!;
         public bool Activo { get; set; } = true;
         public int Orden { get; set; }

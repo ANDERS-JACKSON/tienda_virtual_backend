@@ -42,7 +42,6 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
         public virtual MetodoEnvio? MetodoEnvio { get; set; }
         public virtual ICollection<ItemOrden> Items { get; set; } = new List<ItemOrden>();
         public virtual ICollection<Envio> Envios { get; set; } = new List<Envio>();
-        public virtual ICollection<Reclamo> Reclamos { get; set; } = new List<Reclamo>();
         public virtual ResenaVendedor? ResenaVendedor { get; set; }
     }
 }
