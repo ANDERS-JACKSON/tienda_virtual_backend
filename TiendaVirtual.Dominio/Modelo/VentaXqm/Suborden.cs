@@ -37,6 +37,9 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
 
         public int? MetodoEnvioId { get; set; }
 
+        /// <summary>Porcentaje de comisión aplicado (foto del plan del vendedor al comprar).</summary>
+        public decimal? TasaComision { get; set; }
+
         public virtual Orden Orden { get; set; } = null!;
         public virtual Vendedor Vendedor { get; set; } = null!;
         public virtual MetodoEnvio? MetodoEnvio { get; set; }

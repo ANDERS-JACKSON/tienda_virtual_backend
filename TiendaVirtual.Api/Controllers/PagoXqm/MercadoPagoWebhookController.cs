@@ -113,13 +113,21 @@ namespace TiendaVirtual.Api.Controllers.PagoXqm
                 return Ok(new { received = true, unmatched = true });
             }
 
+            // Un pago aprobado sin monto confirmado no se aplica: se pide reintento
+            // (no se asume el monto esperado ni se dispara un reembolso por error).
+            if (estado.Exitoso && estado.MontoConfirmado == null)
+            {
+                _logger.LogWarning(
+                    "Webhook MP: pago aprobado sin monto confirmado; se pide reintento. DataId={DataId}", dataId);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
             var verificado = new ResultadoPagoVerificadoDto
             {
                 TransaccionId = transaccionId,
                 IdPagoExterno = estado.IdPagoExterno ?? dataId,
                 Exitoso = estado.Exitoso,
                 Pendiente = estado.Pendiente,
-                // Nunca fallback a 0: un monto nulo no debe disparar monto_mismatch/reembolso.
                 MontoConfirmado = estado.MontoConfirmado ?? transaccion.Monto,
                 MetodoPago = estado.MetodoPago,
                 Moneda = estado.Moneda,

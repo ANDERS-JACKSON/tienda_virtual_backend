@@ -22,11 +22,21 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
 
         [HttpGet("mis-ordenes")]
         public async Task<ActionResult<ResultadoOperacion<PaginacionRespuestaDto<OrdenListadoDto>>>> Listar(
-            [FromQuery] int pagina = 1, [FromQuery] int tamanioPagina = 10)
+            [FromQuery] int pagina = 1, [FromQuery] int tamanioPagina = 10,
+            [FromQuery] string? grupo = null, [FromQuery] string? busqueda = null)
         {
             var uid = User.ObtenerUsuarioId();
             if (uid == null) return Unauthorized();
-            var r = await _servicio.ListarMisOrdenesAsync(uid.Value, pagina, tamanioPagina);
+            var r = await _servicio.ListarMisOrdenesAsync(uid.Value, pagina, tamanioPagina, grupo, busqueda);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
+        [HttpGet("mis-ordenes/resumen")]
+        public async Task<ActionResult<ResultadoOperacion<Dictionary<string, int>>>> Resumen()
+        {
+            var uid = User.ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.ResumenMisOrdenesAsync(uid.Value);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

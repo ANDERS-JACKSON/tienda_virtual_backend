@@ -105,7 +105,28 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             }
         }
 
+        /// <summary>Usuarios con un cobro de carrito en curso (anti doble envío / doble cobro).</summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _cobrosEnCurso = new();
+
         public async Task<ResultadoOperacion<ResultadoCobrarCarritoDto>> CobrarCarritoAsync(
+            Guid usuarioId, CobrarCarritoDto dto)
+        {
+            // Un doble clic o reintento simultáneo crearía dos pedidos y dos cobros
+            // (el carrito se vacía recién al final). Solo un cobro por usuario a la vez.
+            if (!_cobrosEnCurso.TryAdd(usuarioId, 0))
+                return ResultadoOperacion<ResultadoCobrarCarritoDto>.SetError(
+                    "Ya estamos procesando tu pago. Espera unos segundos.");
+            try
+            {
+                return await CobrarCarritoInternoAsync(usuarioId, dto);
+            }
+            finally
+            {
+                _cobrosEnCurso.TryRemove(usuarioId, out _);
+            }
+        }
+
+        private async Task<ResultadoOperacion<ResultadoCobrarCarritoDto>> CobrarCarritoInternoAsync(
             Guid usuarioId, CobrarCarritoDto dto)
         {
             Guid? ordenIdCreada = null;
@@ -278,7 +299,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                                 t.Tipo == TipoTransaccion.PagoOrden &&
                                 (t.Estado == TipoEstadoTransaccion.Pendiente ||
                                  t.Estado == TipoEstadoTransaccion.Procesando))
-                    .OrderByDescending(t => t.TransaccionId)
+                    .OrderByDescending(t => t.Fecha)
                     .FirstOrDefaultAsync();
 
                 Transaccion transaccion;
@@ -469,6 +490,23 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         "El monto del pago no coincide con la orden. Contacta a soporte.");
                 }
 
+                // Aprobado sin monto informado: no se confía; queda en proceso y lo
+                // confirma el webhook o la verificación (que consultan el pago real).
+                if (resultado.Exitoso && !resultado.MontoConfirmado.HasValue)
+                {
+                    _logger.LogWarning(
+                        "Pago aprobado sin monto informado; se deja en proceso. TransaccionId={Id}",
+                        transaccion.TransaccionId);
+                    transaccion.TransaccionProveedorId = resultado.IdPagoExterno;
+                    transaccion.MetodoPago = resultado.MetodoPago ?? dto.PaymentMethodId;
+                    transaccion.RespuestaProveedor = resultado.RespuestaCruda;
+                    await _context.SaveChangesAsync();
+                    return ResultadoOperacion<ResultadoProcesarPagoOrdenDto>.SetExito(MapearProcesar(
+                        transaccion, pagado: false, pendiente: true,
+                        statusDetail: "pending_review",
+                        mensaje: "Estamos confirmando tu pago. Te avisaremos en unos minutos."));
+                }
+
                 if (resultado.Exitoso)
                 {
                     var aplicado = await AplicarResultadoProveedorAsync(new ResultadoPagoVerificadoDto
@@ -476,7 +514,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         TransaccionId = transaccion.TransaccionId,
                         IdPagoExterno = resultado.IdPagoExterno!,
                         Exitoso = true,
-                        MontoConfirmado = resultado.MontoConfirmado ?? transaccion.Monto,
+                        MontoConfirmado = resultado.MontoConfirmado!.Value,
                         MetodoPago = resultado.MetodoPago ?? dto.PaymentMethodId,
                         Moneda = resultado.Moneda,
                         EstadoExterno = resultado.EstadoExterno,
@@ -640,11 +678,40 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 if (transaccion.Estado == TipoEstadoTransaccion.Completada)
                     return ResultadoOperacion<TransaccionOrdenDto>.SetExito(transaccion.ToOrdenDto());
 
+                // Pago aprobado que llega tarde (el pedido ya se canceló por expiración o
+                // reconciliación y el stock se liberó): no se puede reactivar el pedido,
+                // así que se devuelve el dinero. Sin esto el cliente quedaba cobrado y sin pedido.
+                if (resultado.Exitoso &&
+                    transaccion.OrdenId.HasValue &&
+                    !string.IsNullOrWhiteSpace(resultado.IdPagoExterno) &&
+                    transaccion.Estado is TipoEstadoTransaccion.Pendiente or TipoEstadoTransaccion.Procesando
+                        or TipoEstadoTransaccion.Cancelada or TipoEstadoTransaccion.Fallida &&
+                    !(transaccion.RespuestaProveedor ?? string.Empty).Contains("monto_o_moneda_mismatch"))
+                {
+                    var estadoOrden = await _context.Ordenes
+                        .Where(o => o.OrdenId == transaccion.OrdenId)
+                        .Select(o => (TipoEstadoOrden?)o.Estado)
+                        .FirstOrDefaultAsync();
+
+                    if (estadoOrden != TipoEstadoOrden.PendientePago)
+                        // Pedido cancelado, o ya pagado por otro cobro (doble cobro): se devuelve.
+                        return await ReembolsarPagoTardioAsync(trx, transaccion, resultado);
+
+                    // El pedido sigue esperando pago (p. ej. la transacción se marcó fallida por
+                    // un corte de red, pero el cobro sí llegó): se aplica como pago normal.
+                    if (transaccion.Estado is TipoEstadoTransaccion.Cancelada or TipoEstadoTransaccion.Fallida)
+                        transaccion.Estado = TipoEstadoTransaccion.Procesando;
+                }
+
                 if (transaccion.Estado is not (TipoEstadoTransaccion.Pendiente or TipoEstadoTransaccion.Procesando))
                     return ResultadoOperacion<TransaccionOrdenDto>.SetError("Esta transacción ya no puede ser modificada.");
 
-                var monedaOk = string.IsNullOrWhiteSpace(resultado.Moneda) ||
-                    string.Equals(resultado.Moneda, "PEN", StringComparison.OrdinalIgnoreCase);
+                // Mercado Pago siempre informa currency_id: si no viene, no se confía.
+                var exigeMoneda = string.Equals(transaccion.Proveedor, CodigoProveedorPago.MercadoPago,
+                    StringComparison.OrdinalIgnoreCase);
+                var monedaOk = string.IsNullOrWhiteSpace(resultado.Moneda)
+                    ? !exigeMoneda
+                    : string.Equals(resultado.Moneda, "PEN", StringComparison.OrdinalIgnoreCase);
                 if (!monedaOk ||
                     Math.Round(resultado.MontoConfirmado, 2) != Math.Round(transaccion.Monto, 2))
                 {
@@ -799,9 +866,12 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
             var pendientes = await _context.Ordenes.AsNoTracking()
                 .Where(o => o.Estado == TipoEstadoOrden.PendientePago && o.Fecha < limite)
-                .Select(o => new { o.OrdenId, o.ClienteId })
+                .Select(o => new { o.OrdenId, o.ClienteId, o.Fecha })
                 .ToListAsync();
 
+            // Si el proveedor no responde, no se cancela a ciegas (el pago podría estar
+            // aprobado): se reintenta en el próximo ciclo hasta este límite.
+            var limiteSinRespuesta = DateTime.UtcNow - TimeSpan.FromDays(3);
             var cerradas = 0;
             foreach (var o in pendientes)
             {
@@ -819,6 +889,12 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     {
                         var proveedor = _proveedorFactory.ObtenerPorCodigo(tx.Proveedor);
                         var estado = await proveedor.ConsultarPagoAsync(tx.TransaccionProveedorId);
+                        if (estado.ConsultaFallida && o.Fecha > limiteSinRespuesta)
+                        {
+                            _logger.LogWarning(
+                                "Reconciliación: el proveedor no respondió para {OrdenId}; se reintentará.", o.OrdenId);
+                            continue;
+                        }
                         if (!estado.ConsultaFallida)
                         {
                             if (estado.Exitoso)
@@ -856,6 +932,76 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             }
 
             return cerradas;
+        }
+
+        /// <summary>
+        /// Reembolsa un cobro aprobado sobre una transacción ya cancelada/fallida.
+        /// Idempotente: tras el primer intento la transacción queda Reembolsada
+        /// (o con alerta registrada si el proveedor no pudo reembolsar).
+        /// </summary>
+        private async Task<ResultadoOperacion<TransaccionOrdenDto>> ReembolsarPagoTardioAsync(
+            Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction trx,
+            Transaccion transaccion,
+            ResultadoPagoVerificadoDto resultado)
+        {
+            var proveedor = _proveedorFactory.ObtenerPorCodigo(transaccion.Proveedor);
+            ResultadoReembolsoDto? reembolso = null;
+            try
+            {
+                reembolso = await proveedor.ReembolsarAsync(resultado.IdPagoExterno!);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fallo al reembolsar pago tardío. Pago={Pago}", resultado.IdPagoExterno);
+            }
+
+            var ok = reembolso?.Exitoso == true;
+            _logger.LogCritical(
+                "Pago aprobado sobre pedido ya cancelado. TransaccionId={Id} Pago={Pago} Monto={Monto} Reembolsado={Ok}",
+                transaccion.TransaccionId, resultado.IdPagoExterno, resultado.MontoConfirmado, ok);
+
+            transaccion.TransaccionProveedorId = resultado.IdPagoExterno;
+            transaccion.MetodoPago = resultado.MetodoPago ?? transaccion.MetodoPago;
+            transaccion.Fecha = DateTime.UtcNow;
+            transaccion.RespuestaProveedor = JsonSerializer.Serialize(new
+            {
+                alerta = ok ? "pago_tardio_reembolsado" : "pago_tardio_reembolso_pendiente",
+                monto = resultado.MontoConfirmado,
+                errorReembolso = reembolso?.MensajeError,
+                crudo = resultado.RespuestaCruda,
+            });
+            // Si el proveedor no pudo reembolsar se conserva el estado: el siguiente
+            // aviso/consulta del mismo pago reintenta el reembolso (no hay doble devolución).
+            if (ok) transaccion.Estado = TipoEstadoTransaccion.Reembolsada;
+
+            if (transaccion.OrdenId.HasValue)
+            {
+                var orden = await _context.Ordenes.FirstOrDefaultAsync(o => o.OrdenId == transaccion.OrdenId);
+                if (orden != null)
+                {
+                    HistorialPedido.RegistrarOrden(
+                        _context, orden, orden.Estado,
+                        ok ? "Pago tardío reembolsado" : "Pago tardío por reembolsar",
+                        ok
+                            ? "El pago se acreditó después de cancelar el pedido y se devolvió automáticamente."
+                            : "El pago se acreditó después de cancelar el pedido. Se debe reembolsar manualmente.",
+                        ActoresHistorial.Pasarela);
+                }
+            }
+
+            await _context.SaveChangesAsync();
+            await trx.CommitAsync();
+
+            await _notificacionServicio.CrearAsync(
+                transaccion.UsuarioId,
+                TipoNotificacion.OrdenCanceladaAdmin,
+                "Devolución de tu pago",
+                ok
+                    ? "Tu pago se acreditó después de que el pedido expiró, así que lo devolvimos. Verás el reembolso en tu medio de pago."
+                    : "Tu pago se acreditó después de que el pedido expiró. Nuestro equipo lo devolverá en breve.",
+                new { ordenId = transaccion.OrdenId });
+
+            return ResultadoOperacion<TransaccionOrdenDto>.SetExito(transaccion.ToOrdenDto());
         }
 
         private static bool EsConflictoDeConcurrencia(DbUpdateException ex)
@@ -900,6 +1046,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     orden.Estado is not (TipoEstadoOrden.Cancelada or TipoEstadoOrden.Disputada))
                 {
                     orden.Estado = TipoEstadoOrden.Disputada;
+                    HistorialPedido.RegistrarOrden(
+                        _context, orden, TipoEstadoOrden.Disputada, "Pago revertido",
+                        $"Mercado Pago reportó {(resultado.EstadoExterno ?? "un reverso")}. Revisar el pedido.",
+                        ActoresHistorial.Pasarela);
                 }
             }
 
@@ -985,7 +1135,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                                 (t.Estado == TipoEstadoTransaccion.Pendiente ||
                                  t.Estado == TipoEstadoTransaccion.Procesando ||
                                  t.Estado == TipoEstadoTransaccion.Fallida))
-                    .OrderByDescending(t => t.TransaccionId)
+                    .OrderByDescending(t => t.Fecha)
                     .FirstOrDefaultAsync();
 
                 // Cobro en curso en MP → solo consultar (nunca crear otro).
@@ -1370,18 +1520,37 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         {
             var orden = await _context.Ordenes
                 .Include(o => o.Subordenes)
-                .ThenInclude(s => s.Vendedor)
+                    .ThenInclude(s => s.Vendedor)
+                .Include(o => o.Subordenes)
+                    .ThenInclude(s => s.Items)
+                        .ThenInclude(i => i.Variante!)
+                            .ThenInclude(v => v.Stock)
                 .FirstAsync(o => o.OrdenId == ordenId);
 
             if (orden.Estado != TipoEstadoOrden.PendientePago)
                 return (null, null, new List<(Guid, string, string)>());
 
             orden.Estado = TipoEstadoOrden.Pagada;
+            HistorialPedido.RegistrarOrden(
+                _context, orden, TipoEstadoOrden.Pagada, "Pago confirmado",
+                $"S/ {orden.Total:N2}", ActoresHistorial.Pasarela);
+
+            // La venta se concreta: las unidades reservadas dejan de estar "en espera".
+            // (cantidad_disponible ya se descontó al reservar; aquí solo se libera la reserva.)
+            foreach (var item in orden.Subordenes.SelectMany(s => s.Items))
+            {
+                if (item.TipoProducto == TipoProducto.Patron || item.Variante?.Stock == null) continue;
+                item.Variante.Stock.CantidadReservada =
+                    Math.Max(0, item.Variante.Stock.CantidadReservada - item.Cantidad);
+            }
 
             var notifsVendedor = new List<(Guid, string, string)>();
             foreach (var sub in orden.Subordenes.Where(s => s.Estado == TipoEstadoSuborden.Pendiente))
             {
                 sub.Estado = TipoEstadoSuborden.EnPreparacion;
+                HistorialPedido.RegistrarSuborden(
+                    _context, sub, TipoEstadoSuborden.EnPreparacion, "Tienda preparando el pedido",
+                    $"{sub.Vendedor.NombreTienda} ({sub.NumeroSuborden})", ActoresHistorial.Sistema);
                 notifsVendedor.Add((
                     sub.Vendedor.UsuarioId,
                     "Pedido pagado — preparar envío",

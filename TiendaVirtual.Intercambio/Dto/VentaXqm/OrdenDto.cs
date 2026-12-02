@@ -45,6 +45,25 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public EnumeracionDto Estado { get; set; } = null!;
         public DateTime Fecha { get; set; }
         public string? Notas { get; set; }
+        public string? MotivoCancelacion { get; set; }
+        public string? ModalidadEntrega { get; set; }
+        /// <summary>Solo en la vista admin.</summary>
+        public string? NombreCliente { get; set; }
+        /// <summary>Solo en la vista admin.</summary>
+        public string? DocumentoCliente { get; set; }
         public List<SubordenDto> Subordenes { get; set; } = new();
+        public List<OrdenHistorialDto> Historial { get; set; } = new();
+    }
+
+    /// <summary>Hito de la línea de tiempo del pedido.</summary>
+    public class OrdenHistorialDto
+    {
+        public DateTime Fecha { get; set; }
+        public string Estado { get; set; } = null!;
+        public string Titulo { get; set; } = null!;
+        public string? Detalle { get; set; }
+        public string Actor { get; set; } = null!;
+        public Guid? SubordenId { get; set; }
+        public string? NumeroSuborden { get; set; }
     }
 }

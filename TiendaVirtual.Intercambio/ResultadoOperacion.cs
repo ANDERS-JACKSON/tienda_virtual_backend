@@ -20,6 +20,14 @@ namespace TiendaVirtual.Intercambio
                 Datos = datos
             };
 
+        public static ResultadoOperacion<T> SetExito(T datos, string mensaje) =>
+            new ResultadoOperacion<T>
+            {
+                Exito = true,
+                Mensaje = mensaje,
+                Datos = datos
+            };
+
         public static ResultadoOperacion<T> SetError(string mensaje) =>
             new ResultadoOperacion<T>
             {

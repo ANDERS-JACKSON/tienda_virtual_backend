@@ -11,12 +11,15 @@ namespace TiendaVirtual.Intercambio.Dto.PagoXqm
         public EnumeracionDto Estado { get; set; } = null!;
         public string? MetodoPago { get; set; }
         public DateTime Fecha { get; set; }
+        public string Proveedor { get; set; } = null!;
+        public Guid? OrdenId { get; set; }
+        public string? NumeroOrden { get; set; }
+        public string? NombreCliente { get; set; }
+        public string? CorreoCliente { get; set; }
     }
 
     public class TransaccionAdminDetalleDto : TransaccionAdminListadoDto
     {
-        public string Proveedor { get; set; } = null!;
-        public Guid? OrdenId { get; set; }
         public int? SuscripcionId { get; set; }
         public Guid UsuarioId { get; set; }
         public string? RespuestaProveedor { get; set; }

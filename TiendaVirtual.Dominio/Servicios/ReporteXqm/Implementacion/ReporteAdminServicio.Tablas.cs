@@ -342,7 +342,7 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                 var kpisAgg = await baseQuery
                     .Select(s => new
                     {
-                        Stock = s.CantidadDisponible - s.CantidadReservada,
+                        Stock = s.CantidadDisponible,
                         s.UmbralStockBajo
                     })
                     .GroupBy(_ => 1)
@@ -374,7 +374,7 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                     s.CantidadDisponible,
                     s.CantidadReservada,
                     s.UmbralStockBajo,
-                    Stock = s.CantidadDisponible - s.CantidadReservada
+                    Stock = s.CantidadDisponible
                 });
 
                 var totalFilas = await proyectado.CountAsync();

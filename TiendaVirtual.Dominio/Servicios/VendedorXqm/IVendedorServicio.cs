@@ -37,7 +37,8 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm
         Task<ResultadoOperacion<HistoriaPublicaDetalleDto>> ObtenerHistoriaPorSlugAsync(string slug);
 
         // Pedidos del vendedor
-        Task<ResultadoOperacion<PaginacionRespuestaDto<PedidoVendedorDto>>> ListarMisPedidosAsync(Guid usuarioId, TipoEstadoSuborden? estado, int pagina, int tamanioPagina);
+        Task<ResultadoOperacion<PaginacionRespuestaDto<PedidoVendedorDto>>> ListarMisPedidosAsync(Guid usuarioId, TipoEstadoSuborden? estado, int pagina, int tamanioPagina, string? busqueda = null);
+        Task<ResultadoOperacion<Dictionary<int, int>>> ResumenMisPedidosAsync(Guid usuarioId);
         Task<ResultadoOperacion<PedidoVendedorDetalleDto>> ObtenerMisPedidoDetalleAsync(Guid usuarioId, Guid subordenId);
 
         // Admin overview

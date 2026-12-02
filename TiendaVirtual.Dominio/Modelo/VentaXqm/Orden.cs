@@ -59,5 +59,9 @@ namespace TiendaVirtual.Dominio.Modelo.VentaXqm
         public virtual CuponPedido? CuponPedido { get; set; }
         public virtual ICollection<Suborden> Subordenes { get; set; } = new List<Suborden>();
         public virtual ICollection<Transaccion> Transacciones { get; set; } = new List<Transaccion>();
+        public virtual ICollection<OrdenHistorial> Historial { get; set; } = new List<OrdenHistorial>();
+
+        /// <summary>Motivo registrado al cancelar (admin o sistema).</summary>
+        public string? MotivoCancelacion { get; set; }
     }
 }

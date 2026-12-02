@@ -73,7 +73,7 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
         /// Dice si el código existe y si exige iniciar sesión. No lo aplica.
         /// </summary>
         [AllowAnonymous]
-        [EnableRateLimiting("cotizar")]
+        [EnableRateLimiting("cupones")]
         [HttpPost("cupon/revisar")]
         public async Task<ActionResult<ResultadoOperacion<RevisionCuponCarritoDto>>> RevisarCupon(
             [FromBody] RevisarCuponCarritoDto dto)
@@ -82,6 +82,7 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
+        [EnableRateLimiting("cupones")]
         [HttpPost("cupon")]
         public async Task<ActionResult<ResultadoOperacion<CarritoDto>>> AplicarCupon(
             [FromBody] AplicarCuponCarritoDto dto)
@@ -108,6 +109,7 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
         /// <summary>
         /// Pasa el carrito del navegador a la cuenta. Las cantidades se suman.
         /// </summary>
+        [EnableRateLimiting("cotizar")]
         [HttpPost("fusionar")]
         public async Task<ActionResult<ResultadoOperacion<ResultadoFusionCarritoDto>>> Fusionar(
             [FromBody] CotizarCarritoDto dto)

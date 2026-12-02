@@ -48,7 +48,7 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
         [Authorize(Roles = "ADMIN")]
         public async Task<ActionResult<ResultadoOperacion<PuntoRecojoDto>>> Crear([FromBody] GuardarPuntoRecojoDto dto)
         {
-            var error = Validar(dto);
+            var error = Validar(dto) ?? await ResolverUbigeoAsync(dto);
             if (error != null)
                 return BadRequest(ResultadoOperacion<PuntoRecojoDto>.SetError(error));
 
@@ -65,7 +65,7 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
         public async Task<ActionResult<ResultadoOperacion<PuntoRecojoDto>>> Actualizar(
             int id, [FromBody] GuardarPuntoRecojoDto dto)
         {
-            var error = Validar(dto);
+            var error = Validar(dto) ?? await ResolverUbigeoAsync(dto);
             if (error != null)
                 return BadRequest(ResultadoOperacion<PuntoRecojoDto>.SetError(error));
 
@@ -103,6 +103,38 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
                 return "El nombre es obligatorio.";
             if (string.IsNullOrWhiteSpace(dto.Direccion))
                 return "La dirección es obligatoria.";
+            // Se muestra como enlace a los clientes: solo https absoluto.
+            if (!string.IsNullOrWhiteSpace(dto.UrlMapa)
+                && !(dto.UrlMapa.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                     && TiendaVirtual.Dominio.Utilidad.EnlaceSeguro.EsValido(dto.UrlMapa)))
+                return "El enlace del mapa debe ser una URL https:// (por ejemplo, de Google Maps).";
+            return null;
+        }
+
+        /// <summary>
+        /// Toma el código de distrito como fuente de verdad: valida que exista y
+        /// completa departamento/provincia (códigos y nombres) desde el catálogo.
+        /// </summary>
+        private async Task<string?> ResolverUbigeoAsync(GuardarPuntoRecojoDto dto)
+        {
+            var codigo = dto.UbigeoDistrito?.Trim();
+            if (string.IsNullOrEmpty(codigo)) return "Selecciona el departamento, la provincia y el distrito.";
+            var u = await _context.Distritos.AsNoTracking()
+                .Where(d => d.DistritoId == codigo)
+                .Select(d => new
+                {
+                    d.DistritoId, Distrito = d.Nombre,
+                    d.ProvinciaId, Provincia = d.Provincia.Nombre,
+                    d.Provincia.DepartamentoId, Departamento = d.Provincia.Departamento.Nombre,
+                })
+                .FirstOrDefaultAsync();
+            if (u == null) return "El distrito seleccionado no existe.";
+            dto.UbigeoDistrito = u.DistritoId;
+            dto.UbigeoProvincia = u.ProvinciaId;
+            dto.UbigeoDepartamento = u.DepartamentoId;
+            dto.Distrito = u.Distrito;
+            dto.Provincia = u.Provincia;
+            dto.Departamento = u.Departamento;
             return null;
         }
 

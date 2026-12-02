@@ -90,10 +90,44 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
         public async Task<ResultadoOperacion<ZonaEnvioDto>> GuardarAsync(GuardarZonaEnvioDto dto, int? id)
         {
+            // Todo o nada: la zona, sus coberturas y sus tarifas se guardan juntas.
+            await using var trx = await _context.Database.BeginTransactionAsync();
             try
             {
                 if (dto == null || string.IsNullOrWhiteSpace(dto.Nombre))
                     return ResultadoOperacion<ZonaEnvioDto>.SetError("El nombre es obligatorio.");
+
+                // Coberturas: se valida que existan y que la jerarquía sea coherente.
+                var coberturasValidas = new List<(string Dep, string? Prov, string? Dist)>();
+                foreach (var cob in dto.Coberturas ?? new())
+                {
+                    var dep = NormalizarCodigo(cob.DepartamentoCodigo, 2);
+                    if (dep == null) continue;
+                    var prov = NormalizarCodigo(cob.ProvinciaCodigo, 4);
+                    var dist = NormalizarCodigo(cob.DistritoCodigo, 6);
+                    if (dist != null)
+                    {
+                        var d = await _context.Distritos.AsNoTracking()
+                            .Where(x => x.DistritoId == dist)
+                            .Select(x => new { x.ProvinciaId, x.Provincia.DepartamentoId })
+                            .FirstOrDefaultAsync();
+                        if (d == null || d.DepartamentoId != dep || (prov != null && d.ProvinciaId != prov))
+                            return ResultadoOperacion<ZonaEnvioDto>.SetError("Hay un distrito que no corresponde a su provincia o departamento.");
+                        prov = d.ProvinciaId;
+                    }
+                    else if (prov != null)
+                    {
+                        var okProv = await _context.Provincias.AsNoTracking().AnyAsync(x => x.ProvinciaId == prov && x.DepartamentoId == dep);
+                        if (!okProv)
+                            return ResultadoOperacion<ZonaEnvioDto>.SetError("Hay una provincia que no corresponde a su departamento.");
+                    }
+                    else if (!await _context.Departamentos.AsNoTracking().AnyAsync(x => x.DepartamentoId == dep))
+                    {
+                        return ResultadoOperacion<ZonaEnvioDto>.SetError("Hay un departamento que no existe.");
+                    }
+                    if (!coberturasValidas.Contains((dep, prov, dist)))
+                        coberturasValidas.Add((dep, prov, dist));
+                }
 
                 ZonaEnvio zona;
                 if (id == null)
@@ -120,16 +154,14 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 _context.ZonasEnvioCobertura.RemoveRange(
                     await _context.ZonasEnvioCobertura.Where(c => c.ZonaEnvioId == zona.ZonaEnvioId).ToListAsync());
-                foreach (var cob in dto.Coberturas ?? new())
+                foreach (var (dep, prov, dist) in coberturasValidas)
                 {
-                    var dep = NormalizarCodigo(cob.DepartamentoCodigo, 2);
-                    if (dep == null) continue;
                     _context.ZonasEnvioCobertura.Add(new ZonaEnvioCobertura
                     {
                         ZonaEnvioId = zona.ZonaEnvioId,
                         DepartamentoCodigo = dep,
-                        ProvinciaCodigo = NormalizarCodigo(cob.ProvinciaCodigo, 4),
-                        DistritoCodigo = NormalizarCodigo(cob.DistritoCodigo, 6)
+                        ProvinciaCodigo = prov,
+                        DistritoCodigo = dist
                     });
                 }
 
@@ -158,6 +190,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 }
 
                 await _context.SaveChangesAsync();
+                await trx.CommitAsync();
                 var recargada = await _context.ZonasEnvio.AsNoTracking()
                     .Include(z => z.Coberturas)
                     .Include(z => z.Tarifas)

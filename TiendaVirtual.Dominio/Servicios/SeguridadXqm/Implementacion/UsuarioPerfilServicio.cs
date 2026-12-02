@@ -60,13 +60,21 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (!Enum.IsDefined(typeof(TipoDocumentoIdentidad), (int)dto.TipoDocumentoId))
                     return ResultadoOperacion<UsuarioPerfilDto>.SetError("Selecciona un tipo de documento válido.");
 
-                var documento = new string((dto.NumeroDocumento ?? string.Empty).Where(char.IsDigit).ToArray());
+                // DNI y CE: solo dígitos. Pasaporte: letras y números en mayúsculas.
+                var documento = TiendaVirtual.Dominio.Modelo.SeguridadXqm.Persona.NormalizarDocumento((TipoDocumentoIdentidad)dto.TipoDocumentoId, dto.NumeroDocumento);
                 persona.Nombres = dto.Nombres.Normalizar();
                 persona.ApellidoPaterno = dto.ApellidoPaterno?.Normalizar_null();
                 persona.ApellidoMaterno = dto.ApellidoMaterno?.Normalizar_null();
-                persona.Telefono = string.IsNullOrWhiteSpace(dto.Telefono)
-                    ? null
-                    : dto.Telefono.Trim();
+                // Teléfono opcional: solo dígitos, espacios, guiones y "+" inicial (6-15 dígitos).
+                var telefono = dto.Telefono?.Trim();
+                if (!string.IsNullOrEmpty(telefono))
+                {
+                    var digitosTel = telefono.Count(char.IsDigit);
+                    var formatoOk = telefono.Select((ch, i) => char.IsDigit(ch) || ch == ' ' || ch == '-' || (ch == '+' && i == 0)).All(x => x);
+                    if (!formatoOk || digitosTel < 6 || digitosTel > 15)
+                        return ResultadoOperacion<UsuarioPerfilDto>.SetError("Ingresa un teléfono válido (solo números).");
+                }
+                persona.Telefono = string.IsNullOrEmpty(telefono) ? null : telefono;
                 persona.TipoDocumento = (TipoDocumentoIdentidad)dto.TipoDocumentoId;
                 persona.NumeroDocumento = documento;
 

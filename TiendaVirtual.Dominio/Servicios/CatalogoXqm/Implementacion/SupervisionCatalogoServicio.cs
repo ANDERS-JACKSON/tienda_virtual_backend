@@ -127,8 +127,10 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     return ResultadoOperacion<InventarioAdminDto>.SetError("Los patrones no llevan stock.");
                 if (variante.Stock == null)
                     return ResultadoOperacion<InventarioAdminDto>.SetError("Esta variante no tiene registro de stock.");
-                if (dto.CantidadDisponible < variante.Stock.CantidadReservada)
-                    return ResultadoOperacion<InventarioAdminDto>.SetError("El disponible no puede ser menor que lo reservado por pedidos.");
+                // En este modelo "disponible" ya excluye lo reservado por pedidos
+                // pendientes de pago (se descuenta al reservar), así que solo debe ser ≥ 0.
+                if (dto.CantidadDisponible < 0 || dto.UmbralStockBajo < 0)
+                    return ResultadoOperacion<InventarioAdminDto>.SetError("El stock y el umbral no pueden ser negativos.");
 
                 variante.Stock.CantidadDisponible = dto.CantidadDisponible;
                 variante.Stock.UmbralStockBajo = dto.UmbralStockBajo;

@@ -41,7 +41,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
         // LISTADO Y DETALLE (vendedor)
         // ─────────────────────────────────────────────────────
         public async Task<ResultadoOperacion<PaginacionRespuestaDto<ProductoDto>>> ListarMisProductosAsync(
-            Guid usuarioId, int pagina, int tamanioPagina, int? estado = null)
+            Guid usuarioId, int pagina, int tamanioPagina, int? estado = null, string? busqueda = null)
         {
             try
             {
@@ -65,6 +65,15 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 
                 if (estado is >= 1 and <= 3)
                     query = query.Where(p => (int)p.Estado == estado.Value);
+
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                {
+                    var q = busqueda.Trim().ToLower();
+                    query = query.Where(p =>
+                        p.Nombre.ToLower().Contains(q) ||
+                        p.Categoria.Nombre.ToLower().Contains(q) ||
+                        p.Variantes.Any(v => v.Sku != null && v.Sku.ToLower().Contains(q)));
+                }
 
                 var total = await query.CountAsync();
                 var productos = await query
@@ -413,6 +422,11 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 
                 if (producto == null || producto.VendedorId != vendedor.VendedorId)
                     return ResultadoOperacion<bool>.SetError("Producto no encontrado.");
+
+                // Ocultado por administración: solo el admin puede restaurarlo.
+                if (!string.IsNullOrEmpty(producto.MotivoPausaAdmin))
+                    return ResultadoOperacion<bool>.SetError(
+                        $"Este producto fue ocultado por administración ({producto.MotivoPausaAdmin}). Corrígelo y contacta a soporte para que lo revisen.");
 
                 if (!producto.Imagenes.Any())
                     return ResultadoOperacion<bool>.SetError("Debes agregar al menos una imagen antes de publicar.");

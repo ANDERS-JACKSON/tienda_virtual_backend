@@ -100,6 +100,7 @@ namespace TiendaVirtual.Dominio
         public DbSet<Suborden> Subordenes { get; set; } = null!;
         public DbSet<ItemOrden> ItemsOrden { get; set; } = null!;
         public DbSet<Envio> Envios { get; set; } = null!;
+        public DbSet<OrdenHistorial> OrdenesHistorial { get; set; } = null!;
         //----------------------------------------------------------------------
         #endregion
 
@@ -198,6 +199,7 @@ namespace TiendaVirtual.Dominio
             modelBuilder.ApplyConfiguration(new TarifaEnvioDB());
             modelBuilder.ApplyConfiguration(new OrdenDB());
             modelBuilder.ApplyConfiguration(new SubordenDB());
+            modelBuilder.ApplyConfiguration(new OrdenHistorialDB());
             modelBuilder.ApplyConfiguration(new ItemOrdenDB());
             modelBuilder.ApplyConfiguration(new EnvioDB());
             #endregion

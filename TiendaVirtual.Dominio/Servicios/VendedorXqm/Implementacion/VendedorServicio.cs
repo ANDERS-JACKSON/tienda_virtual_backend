@@ -151,12 +151,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 // NOTA: el slug NO se actualiza. Una vez asignado al registrarse, queda fijo
                 // porque cambia las URLs públicas de la tienda y rompe links externos.
-                vendedor.NombreTienda = dto.NombreTienda?.Trim() ?? vendedor.NombreTienda;
-                vendedor.Biografia = dto.Biografia;
-                vendedor.NumeroYape = dto.NumeroYape;
-                vendedor.NumeroWhatsapp = string.IsNullOrWhiteSpace(dto.NumeroWhatsapp)
-                    ? null
-                    : dto.NumeroWhatsapp.Trim();
+                if (!CelularValido(dto.NumeroYape, out var yape) || !CelularValido(dto.NumeroWhatsapp, out var whatsapp))
+                    return ResultadoOperacion<VendedorPerfilDto>.SetError(
+                        "Yape y WhatsApp deben ser celulares de 9 dígitos que empiecen con 9.");
+                vendedor.NombreTienda = string.IsNullOrWhiteSpace(dto.NombreTienda) ? vendedor.NombreTienda : dto.NombreTienda.Trim();
+                vendedor.Biografia = string.IsNullOrWhiteSpace(dto.Biografia) ? null : dto.Biografia.Trim();
+                vendedor.NumeroYape = yape;
+                vendedor.NumeroWhatsapp = whatsapp;
 
                 if (string.IsNullOrWhiteSpace(dto.DistritoId))
                 {
@@ -687,7 +688,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
         // PEDIDOS DEL VENDEDOR
         // ─────────────────────────────────────────────────────────────
         public async Task<ResultadoOperacion<PaginacionRespuestaDto<PedidoVendedorDto>>> ListarMisPedidosAsync(
-            Guid usuarioId, TipoEstadoSuborden? estado, int pagina, int tamanioPagina)
+            Guid usuarioId, TipoEstadoSuborden? estado, int pagina, int tamanioPagina, string? busqueda = null)
         {
             try
             {
@@ -712,6 +713,17 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 if (estado.HasValue)
                     query = query.Where(s => s.Estado == estado.Value);
+
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                {
+                    var q = busqueda.Trim().ToLower();
+                    query = query.Where(s =>
+                        s.NumeroSuborden.ToLower().Contains(q) ||
+                        s.Orden.NumeroOrden.ToLower().Contains(q) ||
+                        s.Orden.CorreoCliente.ToLower().Contains(q) ||
+                        (s.Orden.Cliente.Persona.Nombres + " " + (s.Orden.Cliente.Persona.ApellidoPaterno ?? "")).ToLower().Contains(q) ||
+                        s.Envios.Any(e => e.NumeroSeguimiento != null && e.NumeroSeguimiento.ToLower().Contains(q)));
+                }
 
                 var total = await query.CountAsync();
                 var subordenes = await query
@@ -756,6 +768,29 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
         }
 
+        /// <summary>Cuántas partes de pedido tiene la tienda en cada estado (para las pestañas).</summary>
+        public async Task<ResultadoOperacion<Dictionary<int, int>>> ResumenMisPedidosAsync(Guid usuarioId)
+        {
+            try
+            {
+                var vendedorId = await _context.Vendedores.AsNoTracking()
+                    .Where(v => v.UsuarioId == usuarioId).Select(v => (int?)v.VendedorId).FirstOrDefaultAsync();
+                if (vendedorId == null)
+                    return ResultadoOperacion<Dictionary<int, int>>.SetError("No tienes un perfil de vendedor.");
+                var conteo = await _context.Subordenes.AsNoTracking()
+                    .Where(s => s.VendedorId == vendedorId)
+                    .GroupBy(s => s.Estado)
+                    .Select(g => new { Estado = (int)g.Key, Total = g.Count() })
+                    .ToDictionaryAsync(x => x.Estado, x => x.Total);
+                return ResultadoOperacion<Dictionary<int, int>>.SetExito(conteo);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error en VendedorServicio.ResumenMisPedidosAsync");
+                return ResultadoOperacion<Dictionary<int, int>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
+        }
+
         public async Task<ResultadoOperacion<PedidoVendedorDetalleDto>> ObtenerMisPedidoDetalleAsync(
             Guid usuarioId, Guid subordenId)
         {
@@ -771,9 +806,12 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 var suborden = await _context.Subordenes
                     .Include(s => s.Orden).ThenInclude(o => o.Cliente).ThenInclude(c => c.Persona)
+                    .Include(s => s.Orden).ThenInclude(o => o.Historial)
+                    .Include(s => s.Orden).ThenInclude(o => o.Subordenes)
                     .Include(s => s.MetodoEnvio)
                     .Include(s => s.Envios)
                     .Include(s => s.Items)
+                    .AsSplitQuery()
                     .AsNoTracking()
                     .FirstOrDefaultAsync(s =>
                         s.SubordenId == subordenId && s.VendedorId == vendedor.VendedorId);
@@ -819,6 +857,21 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     CodigoSeguimiento = envio?.NumeroSeguimiento,
                     DireccionEnvio = direccion,
                     Notas = suborden.Orden.Notas,
+                    TasaComision = suborden.TasaComision,
+                    MotivoCancelacion = suborden.Estado == TipoEstadoSuborden.Cancelada
+                        ? suborden.Orden.MotivoCancelacion
+                        : null,
+                    // Privacidad multitienda: el vendedor ve los hitos de su tienda y los
+                    // generales, pero no montos del pedido completo (otras tiendas).
+                    Historial = TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion.OrdenServicio
+                        .MapearHistorial(suborden.Orden, suborden.SubordenId)
+                        .Select(h =>
+                        {
+                            if (h.SubordenId == null && h.Estado is "PENDIENTE_PAGO" or "PAGADA")
+                                h.Detalle = null;
+                            return h;
+                        })
+                        .ToList(),
                     Envio = envio?.ToDto(),
                     Items = suborden.Items
                         .OrderBy(i => i.ItemOrdenId)
@@ -954,7 +1007,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     .SumAsync(s => (decimal?)s.MontoComision) ?? 0;
                 var ultimaVenta = await _context.Subordenes
                     .Where(s => s.VendedorId == vendedorId)
-                    .OrderByDescending(s => s.SubordenId)
+                    .OrderByDescending(s => s.Orden.Fecha)
                     .Select(s => (DateTime?)s.Orden.Fecha)
                     .FirstOrDefaultAsync();
 
@@ -1088,13 +1141,14 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 if (v == null)
                     return ResultadoOperacion<VendedorAdminDetalleDto>.SetError("Vendedor no encontrado.");
 
+                if (!CelularValido(dto.NumeroYape, out var yapeAdm) || !CelularValido(dto.NumeroWhatsapp, out var whatsappAdm))
+                    return ResultadoOperacion<VendedorAdminDetalleDto>.SetError(
+                        "Yape y WhatsApp deben ser celulares de 9 dígitos que empiecen con 9.");
                 var estadoAnterior = v.Estado;
                 v.NombreTienda = dto.NombreTienda.Trim();
                 v.Biografia = string.IsNullOrWhiteSpace(dto.Biografia) ? null : dto.Biografia.Trim();
-                v.NumeroYape = string.IsNullOrWhiteSpace(dto.NumeroYape) ? null : dto.NumeroYape.Trim();
-                v.NumeroWhatsapp = string.IsNullOrWhiteSpace(dto.NumeroWhatsapp)
-                    ? null
-                    : dto.NumeroWhatsapp.Trim();
+                v.NumeroYape = yapeAdm;
+                v.NumeroWhatsapp = whatsappAdm;
                 v.VendePatrones = dto.VendePatrones;
                 v.Estado = nuevoEstado;
 
@@ -1230,5 +1284,17 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
             string Departamento,
             string Provincia,
             string Distrito);
+
+        /// <summary>Celular peruano: vacío (null) o 9 dígitos que empiezan con 9 (acepta +51 y espacios).</summary>
+        private static bool CelularValido(string? valor, out string? normalizado)
+        {
+            normalizado = null;
+            if (string.IsNullOrWhiteSpace(valor)) return true;
+            var digitos = new string(valor.Where(char.IsDigit).ToArray());
+            if (digitos.Length == 11 && digitos.StartsWith("51")) digitos = digitos[2..];
+            if (digitos.Length != 9 || digitos[0] != '9') return false;
+            normalizado = digitos;
+            return true;
+        }
     }
 }

@@ -63,6 +63,10 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VentaXqm
             builder.Property(e => e.MetodoEnvioId)
                 .HasColumnName("metodo_envio_id");
 
+            builder.Property(e => e.TasaComision)
+                .HasColumnName("tasa_comision")
+                .HasColumnType("numeric(5,2)");
+
             builder.HasIndex(e => e.NumeroSuborden).IsUnique().HasDatabaseName("uq_suborden_numero");
             builder.HasIndex(e => new { e.VendedorId, e.Estado }).HasDatabaseName("idx_suborden_vendedor");
             builder.HasIndex(e => e.OrdenId).HasDatabaseName("idx_suborden_orden");

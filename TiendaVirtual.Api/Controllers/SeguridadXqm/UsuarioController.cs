@@ -89,15 +89,19 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
         public async Task<ActionResult<ResultadoOperacion<UsuarioAdminDetalleDto>>> Crear(
             [FromBody] CrearUsuarioAdminDto dto)
         {
-            var r = await _servicio.CrearAsync(dto);
+            var uid = ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.CrearAsync(dto, uid.Value);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
         [HttpPost("admin/{id:guid}/activar")]
         [Authorize(Roles = "ADMIN")]
-        public async Task<ActionResult<ResultadoOperacion<bool>>> Activar(Guid id)
+        public async Task<ActionResult<ResultadoOperacion<bool>>> Activar(Guid id, [FromBody] AccionSensibleDto? dto = null)
         {
-            var r = await _servicio.ActivarAsync(id);
+            var uid = ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.ActivarAsync(id, uid.Value, dto?.CodigoVerificacion);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
@@ -115,7 +119,9 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
         [Authorize(Roles = "ADMIN")]
         public async Task<ActionResult<ResultadoOperacion<bool>>> AsignarRol(Guid id, [FromBody] AsignarRolDto dto)
         {
-            var r = await _servicio.AsignarRolAsync(id, dto.RolId);
+            var uid = ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.AsignarRolAsync(id, dto.RolId, uid.Value, dto.CodigoVerificacion);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
@@ -131,9 +137,11 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
 
         [HttpPost("admin/{id:guid}/resetear-clave")]
         [Authorize(Roles = "ADMIN")]
-        public async Task<ActionResult<ResultadoOperacion<bool>>> ResetearClave(Guid id)
+        public async Task<ActionResult<ResultadoOperacion<bool>>> ResetearClave(Guid id, [FromBody] AccionSensibleDto? dto = null)
         {
-            var r = await _servicio.ResetearClaveAsync(id);
+            var uid = ObtenerUsuarioId();
+            if (uid == null) return Unauthorized();
+            var r = await _servicio.ResetearClaveAsync(id, uid.Value, dto?.CodigoVerificacion);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

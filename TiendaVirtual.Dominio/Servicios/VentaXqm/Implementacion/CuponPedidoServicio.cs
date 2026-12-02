@@ -47,6 +47,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     return ResultadoOperacion<CuponPedidoDto>.SetError("El tipo de descuento es obligatorio.");
 
                 var codigo = dto.Codigo.Trim().ToUpperInvariant();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(codigo, "^[A-Z0-9_-]{3,40}$"))
+                    return ResultadoOperacion<CuponPedidoDto>.SetError(
+                        "El código debe tener de 3 a 40 caracteres: letras, números, guion o guion bajo (sin espacios).");
+                var errorFechasCrear = ValidarFechas(dto.FechaInicio, dto.ValidoHasta);
+                if (errorFechasCrear != null) return ResultadoOperacion<CuponPedidoDto>.SetError(errorFechasCrear);
                 if (await _context.CuponesPedido.AnyAsync(c => c.Codigo == codigo))
                     return ResultadoOperacion<CuponPedidoDto>.SetError("Ya existe un cupón con ese código.");
 
@@ -112,6 +117,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var errorTope = ValidarTopeYLimite(cupon.TipoDescuento, dto.DescuentoMaximo, dto.LimitePorUsuario);
                 if (errorTope != null)
                     return ResultadoOperacion<CuponPedidoDto>.SetError(errorTope);
+
+                var errorFechas = ValidarFechas(dto.FechaInicio, dto.ValidoHasta);
+                if (errorFechas != null) return ResultadoOperacion<CuponPedidoDto>.SetError(errorFechas);
 
                 var usosMax = NormalizarUsosMaximos(dto.UsosMaximos);
                 if (usosMax.HasValue && usosMax.Value < cupon.UsosRealizados)
@@ -239,5 +247,12 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             Descripcion = c.Descripcion,
             FechaCreacion = c.FechaCreacion
         };
+
+        private static string? ValidarFechas(DateTime? inicio, DateTime? fin)
+        {
+            if (inicio.HasValue && fin.HasValue && fin.Value <= inicio.Value)
+                return "La fecha de fin debe ser posterior a la de inicio.";
+            return null;
+        }
     }
 }

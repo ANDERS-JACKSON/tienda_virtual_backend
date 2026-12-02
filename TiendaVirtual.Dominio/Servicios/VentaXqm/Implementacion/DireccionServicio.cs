@@ -260,7 +260,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         private static string? ValidarCampos(CrearDireccionDto dto)
         {
             dto.NombreReceptor = Regex.Replace(dto.NombreReceptor ?? string.Empty, @"\s+", " ").Trim();
-            dto.DniReceptor = new string((dto.DniReceptor ?? string.Empty).Where(char.IsDigit).ToArray());
+            dto.DniReceptor = new string((dto.DniReceptor ?? string.Empty).Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant();
             dto.Telefono = new string((dto.Telefono ?? string.Empty).Where(char.IsDigit).ToArray());
             if (dto.Telefono.StartsWith("51") && dto.Telefono.Length == 11)
                 dto.Telefono = dto.Telefono[2..];
@@ -307,7 +307,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             }
 
             if (string.IsNullOrWhiteSpace(dto.DniReceptor))
-                dto.DniReceptor = new string((persona.NumeroDocumento ?? string.Empty).Where(char.IsDigit).ToArray());
+                dto.DniReceptor = new string((persona.NumeroDocumento ?? string.Empty).Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant();
 
             if (string.IsNullOrWhiteSpace(dto.Telefono))
                 dto.Telefono = persona.Telefono;

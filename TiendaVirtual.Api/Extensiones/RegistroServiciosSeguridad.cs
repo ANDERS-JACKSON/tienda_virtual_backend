@@ -18,6 +18,7 @@ namespace TiendaVirtual.Api.Extensiones
             services.AddSingleton<IAlmacenMedia, AlmacenMedia>();
             services.AddSingleton<IAuditoriaServicio, AuditoriaServicio>();
             services.AddScoped<IAutenticacionServicio, AutenticacionServicio>();
+            services.AddScoped<IVerificacionReforzadaServicio, VerificacionReforzadaServicio>();
             services.AddScoped<IUsuarioAdminServicio, UsuarioAdminServicio>();
             services.AddScoped<IUsuarioPerfilServicio, UsuarioPerfilServicio>();
             services.AddScoped<IEnumeracionServicio, EnumeracionServicio>();

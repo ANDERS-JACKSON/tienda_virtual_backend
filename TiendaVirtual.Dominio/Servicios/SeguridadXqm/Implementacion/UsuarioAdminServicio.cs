@@ -13,23 +13,77 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 {
     public class UsuarioAdminServicio : IUsuarioAdminServicio
     {
-        private const int LONGITUD_CLAVE = 6;
+        // Clave temporal (reseteo por admin): 12 caracteres sin ambiguos, vence en 24 h.
+        private const int LONGITUD_CLAVE = 12;
+        private static readonly string[] RolesPrivilegiados = { "ADMIN", "VERIFICADOR" };
 
         private readonly TiendaVirtualDbContext _context;
         private readonly ILogger<UsuarioAdminServicio> _logger;
         private readonly INotificacionServicio _notificacionServicio;
         private readonly IAuditoriaServicio _auditoria;
+        private readonly IVerificacionReforzadaServicio _verificacion;
+        private readonly IEmailServicio _email;
 
         public UsuarioAdminServicio(
             TiendaVirtualDbContext context,
             INotificacionServicio notificacionServicio,
             ILogger<UsuarioAdminServicio> logger,
-            IAuditoriaServicio auditoria)
+            IAuditoriaServicio auditoria,
+            IVerificacionReforzadaServicio verificacion,
+            IEmailServicio email)
         {
             _logger = logger;
             _context = context;
             _notificacionServicio = notificacionServicio;
             _auditoria = auditoria;
+            _verificacion = verificacion;
+            _email = email;
+        }
+
+        private static bool EsPrivilegiado(string rol) =>
+            RolesPrivilegiados.Contains(rol, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Separación de funciones: una cuenta de tienda (VENDEDOR) nunca puede ser
+        /// administradora de la plataforma (podría liquidarse pagos o moderarse a sí misma).
+        /// </summary>
+        private static string? ValidarSeparacionFunciones(IEnumerable<string> roles)
+        {
+            var set = roles.Select(r => r.ToUpperInvariant()).ToHashSet();
+            if (set.Contains("VENDEDOR") && (set.Contains("ADMIN") || set.Contains("VERIFICADOR")))
+                return "Una cuenta de tienda (VENDEDOR) no puede tener rol ADMIN ni VERIFICADOR. Usa una cuenta distinta.";
+            return null;
+        }
+
+        /// <summary>Avisa por correo y en el panel a los demás administradores activos.</summary>
+        private async Task AlertarAdministradoresAsync(Guid adminActualId, string titulo, string detalle)
+        {
+            try
+            {
+                var actor = await _context.Usuarios.AsNoTracking()
+                    .Where(u => u.UsuarioId == adminActualId)
+                    .Select(u => u.Correo)
+                    .FirstOrDefaultAsync() ?? "desconocido";
+
+                var admins = await _context.Usuarios.AsNoTracking()
+                    .Where(u => u.Estado == TipoEstadoUsuario.Activo
+                        && u.UsuarioRoles.Any(ur => ur.Rol.Nombre == "ADMIN"))
+                    .Select(u => new { u.UsuarioId, u.Correo })
+                    .ToListAsync();
+
+                var cuerpo = $"{detalle} Acción realizada por {actor} el {DateTime.UtcNow.AddHours(-5):dd/MM/yyyy HH:mm} (hora de Lima). " +
+                             "Si no reconoces este cambio, revoca el acceso y cambia tus contraseñas de inmediato.";
+                foreach (var a in admins)
+                {
+                    await _notificacionServicio.CrearAsync(a.UsuarioId, TipoNotificacion.SeguridadPrivilegios, titulo, cuerpo);
+                    await _email.EnviarHtmlAsync(a.Correo, a.Correo, $"[Seguridad] {titulo}",
+                        $"<p><strong>{System.Net.WebUtility.HtmlEncode(titulo)}</strong></p><p>{System.Net.WebUtility.HtmlEncode(cuerpo)}</p>");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "No se pudo alertar a los administradores: {Titulo}", titulo);
+            }
         }
 
         public async Task<ResultadoOperacion<PaginacionRespuestaDto<UsuarioAdminListadoDto>>> ListarAsync(
@@ -140,12 +194,23 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
         }
 
-        public async Task<ResultadoOperacion<UsuarioAdminDetalleDto>> CrearAsync(CrearUsuarioAdminDto dto)
+        public async Task<ResultadoOperacion<UsuarioAdminDetalleDto>> CrearAsync(CrearUsuarioAdminDto dto, Guid adminActualId)
         {
             try
             {
                 if (dto == null)
                     return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError("Datos requeridos.");
+
+                var rolesSolicitados = (dto.Roles ?? new List<string>()).Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
+                var errorSod = ValidarSeparacionFunciones(rolesSolicitados);
+                if (errorSod != null) return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(errorSod);
+
+                var otorgaPrivilegio = rolesSolicitados.Any(EsPrivilegiado);
+                if (otorgaPrivilegio)
+                {
+                    var errorStepUp = await _verificacion.VerificarAsync(adminActualId, dto.CodigoVerificacion);
+                    if (errorStepUp != null) return ResultadoOperacion<UsuarioAdminDetalleDto>.SetError(errorStepUp);
+                }
 
                 var correo = dto.Correo?.Trim().ToLowerInvariant();
                 if (string.IsNullOrWhiteSpace(correo))
@@ -166,7 +231,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (dto.TipoDocumento != null && Enum.IsDefined(typeof(TipoDocumentoIdentidad), dto.TipoDocumento.Id))
                     tipoDoc = (TipoDocumentoIdentidad)dto.TipoDocumento.Id;
 
-                var nroDoc = string.IsNullOrWhiteSpace(dto.NumeroDocumento) ? null : dto.NumeroDocumento.Trim();
+                var nroDoc = string.IsNullOrWhiteSpace(dto.NumeroDocumento) ? null : Persona.NormalizarDocumento(tipoDoc, dto.NumeroDocumento);
                 if (!string.IsNullOrWhiteSpace(nroDoc))
                 {
                     var existeDoc = await _context.Personas.AnyAsync(p =>
@@ -240,7 +305,15 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     });
                 }
                 await _context.SaveChangesAsync();
-                await _auditoria.RegistrarAsync("usuario.crear", usuario.UsuarioId, null, correo);
+                await _auditoria.RegistrarAsync("usuario.crear", adminActualId, null,
+                    $"{correo} roles={string.Join(",", rolesPedidos)}");
+
+                if (otorgaPrivilegio)
+                {
+                    await AlertarAdministradoresAsync(adminActualId,
+                        "Se creó una cuenta con privilegios",
+                        $"Se creó la cuenta {correo} con rol {string.Join(", ", rolesPedidos.Where(EsPrivilegiado))}.");
+                }
 
                 return await ObtenerDetalleAsync(usuario.UsuarioId);
             }
@@ -251,16 +324,30 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
             }
         }
 
-        public async Task<ResultadoOperacion<bool>> ActivarAsync(Guid usuarioId)
+        public async Task<ResultadoOperacion<bool>> ActivarAsync(Guid usuarioId, Guid adminActualId, string? codigoVerificacion)
         {
             try
             {
-                var u = await _context.Usuarios.FindAsync(usuarioId);
+                var u = await _context.Usuarios
+                    .Include(x => x.UsuarioRoles).ThenInclude(ur => ur.Rol)
+                    .FirstOrDefaultAsync(x => x.UsuarioId == usuarioId);
                 if (u == null) return ResultadoOperacion<bool>.SetError("Usuario no encontrado.");
+
+                // Reactivar una cuenta con privilegios equivale a otorgarlos de nuevo.
+                var privilegiado = u.UsuarioRoles.Any(ur => EsPrivilegiado(ur.Rol.Nombre));
+                if (privilegiado)
+                {
+                    var errorStepUp = await _verificacion.VerificarAsync(adminActualId, codigoVerificacion);
+                    if (errorStepUp != null) return ResultadoOperacion<bool>.SetError(errorStepUp);
+                }
+
                 u.Estado = TipoEstadoUsuario.Activo;
                 await RevocarTokensRefrescoAsync(usuarioId);
                 await _context.SaveChangesAsync();
-                await _auditoria.RegistrarAsync("usuario.activar", usuarioId, null, null);
+                await _auditoria.RegistrarAsync("usuario.activar", adminActualId, null, $"usuario={usuarioId}");
+                if (privilegiado)
+                    await AlertarAdministradoresAsync(adminActualId, "Se reactivó una cuenta con privilegios",
+                        $"Se reactivó la cuenta {u.Correo}.");
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)
@@ -313,19 +400,36 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
         }
 
-        public async Task<ResultadoOperacion<bool>> AsignarRolAsync(Guid usuarioId, int rolId)
+        public async Task<ResultadoOperacion<bool>> AsignarRolAsync(
+            Guid usuarioId, int rolId, Guid adminActualId, string? codigoVerificacion)
         {
             try
             {
-                if (!await _context.Usuarios.AnyAsync(u => u.UsuarioId == usuarioId))
+                var destino = await _context.Usuarios
+                    .Include(u => u.UsuarioRoles).ThenInclude(ur => ur.Rol)
+                    .FirstOrDefaultAsync(u => u.UsuarioId == usuarioId);
+                if (destino == null)
                     return ResultadoOperacion<bool>.SetError("Usuario no encontrado.");
-                if (!await _context.Roles.AnyAsync(r => r.RolId == rolId))
+                var rol = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.RolId == rolId);
+                if (rol == null)
                     return ResultadoOperacion<bool>.SetError("Rol no encontrado.");
 
-                var existe = await _context.UsuarioRoles
-                    .AnyAsync(ur => ur.UsuarioId == usuarioId && ur.RolId == (short)rolId);
+                var existe = destino.UsuarioRoles.Any(ur => ur.RolId == (short)rolId);
                 if (existe)
                     return ResultadoOperacion<bool>.SetExito(true);
+
+                var rolesResultantes = destino.UsuarioRoles.Select(ur => ur.Rol.Nombre).Append(rol.Nombre);
+                var errorSod = ValidarSeparacionFunciones(rolesResultantes);
+                if (errorSod != null) return ResultadoOperacion<bool>.SetError(errorSod);
+
+                var otorgaPrivilegio = EsPrivilegiado(rol.Nombre);
+                if (otorgaPrivilegio)
+                {
+                    if (destino.Estado != TipoEstadoUsuario.Activo)
+                        return ResultadoOperacion<bool>.SetError("Activa la cuenta antes de otorgarle privilegios.");
+                    var errorStepUp = await _verificacion.VerificarAsync(adminActualId, codigoVerificacion);
+                    if (errorStepUp != null) return ResultadoOperacion<bool>.SetError(errorStepUp);
+                }
 
                 _context.UsuarioRoles.Add(new UsuarioRol
                 {
@@ -334,18 +438,20 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 });
 
                 // B3: al promover a ADMIN/VERIFICADOR hay que re-enrolar 2FA.
-                if (rolId == (int)TipoRol.Admin || rolId == (int)TipoRol.Verificador)
+                if (otorgaPrivilegio)
                 {
-                    var usuario = await _context.Usuarios.FirstAsync(u => u.UsuarioId == usuarioId);
-                    usuario.TwoFactorEnabled = false;
-                    usuario.TwoFactorSecret = null;
-                    usuario.TotpUltimoPaso = null;
+                    destino.TwoFactorEnabled = false;
+                    destino.TwoFactorSecret = null;
+                    destino.TotpUltimoPaso = null;
                 }
 
-                // B5: el JWT viejo sigue 60 min; el refresh se corta ya.
+                // B5: el refresh se corta ya; el JWT vigente se revalida contra la BD en cada request.
                 await RevocarTokensRefrescoAsync(usuarioId);
                 await _context.SaveChangesAsync();
-                await _auditoria.RegistrarAsync("rol.asignar", usuarioId, null, $"rolId={rolId}");
+                await _auditoria.RegistrarAsync("rol.asignar", adminActualId, null, $"usuario={usuarioId} rol={rol.Nombre}");
+                if (otorgaPrivilegio)
+                    await AlertarAdministradoresAsync(adminActualId, "Se otorgó un rol con privilegios",
+                        $"Se otorgó el rol {rol.Nombre} a {destino.Correo}.");
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)
@@ -370,16 +476,18 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
                 if (rolId == (int)TipoRol.Admin)
                 {
+                    // Solo cuentan los administradores ACTIVOS (uno suspendido no administra).
                     var totalAdmins = await _context.UsuarioRoles
-                        .CountAsync(x => x.RolId == (short)TipoRol.Admin);
+                        .CountAsync(x => x.RolId == (short)TipoRol.Admin &&
+                            _context.Usuarios.Any(u => u.UsuarioId == x.UsuarioId && u.Estado == TipoEstadoUsuario.Activo));
                     if (totalAdmins <= 1)
-                        return ResultadoOperacion<bool>.SetError("Debe existir al menos un administrador.");
+                        return ResultadoOperacion<bool>.SetError("Debe existir al menos un administrador activo.");
                 }
 
                 _context.UsuarioRoles.Remove(ur);
                 await RevocarTokensRefrescoAsync(usuarioId);
                 await _context.SaveChangesAsync();
-                await _auditoria.RegistrarAsync("rol.quitar", usuarioId, null, $"rolId={rolId}");
+                await _auditoria.RegistrarAsync("rol.quitar", adminActualId, null, $"usuario={usuarioId} rolId={rolId}");
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)
@@ -390,12 +498,26 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
 
         }
 
-        public async Task<ResultadoOperacion<bool>> ResetearClaveAsync(Guid usuarioId)
+        public async Task<ResultadoOperacion<bool>> ResetearClaveAsync(
+            Guid usuarioId, Guid adminActualId, string? codigoVerificacion)
         {
             try
             {
-                var u = await _context.Usuarios.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId);
+                if (usuarioId == adminActualId)
+                    return ResultadoOperacion<bool>.SetError("Para tu propia cuenta usa \"Cambiar contraseña\".");
+
+                var u = await _context.Usuarios
+                    .Include(x => x.UsuarioRoles).ThenInclude(ur => ur.Rol)
+                    .FirstOrDefaultAsync(x => x.UsuarioId == usuarioId);
                 if (u == null) return ResultadoOperacion<bool>.SetError("Usuario no encontrado.");
+
+                // Resetear la clave de un admin/verificador es tomar control de su cuenta.
+                var privilegiado = u.UsuarioRoles.Any(ur => EsPrivilegiado(ur.Rol.Nombre));
+                if (privilegiado)
+                {
+                    var errorStepUp = await _verificacion.VerificarAsync(adminActualId, codigoVerificacion);
+                    if (errorStepUp != null) return ResultadoOperacion<bool>.SetError(errorStepUp);
+                }
 
                 var clave = GenerarClaveAleatoria(LONGITUD_CLAVE);
                 u.Contrasena = BCrypt.Net.BCrypt.HashPassword(clave);
@@ -413,6 +535,10 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     token.Revocado = true;
 
                 await _context.SaveChangesAsync();
+                await _auditoria.RegistrarAsync("usuario.resetear_clave", adminActualId, null, $"usuario={usuarioId}");
+                if (privilegiado)
+                    await AlertarAdministradoresAsync(adminActualId, "Se restableció la clave de una cuenta con privilegios",
+                        $"Se restableció la contraseña de {u.Correo}.");
 
                 await _notificacionServicio.CrearAsync(
                     usuarioId,
@@ -475,17 +601,36 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 t.Revocado = true;
         }
 
+        /// <summary>
+        /// Clave temporal criptográficamente aleatoria, sin sesgo de módulo y con
+        /// mayúscula, minúscula, número y símbolo (cumple la política de contraseñas).
+        /// </summary>
         private static string GenerarClaveAleatoria(int longitud)
         {
-            if (longitud < 4) longitud = 4;
+            const string mayus = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+            const string minus = "abcdefghijkmnpqrstuvwxyz";
+            const string digitos = "23456789";
+            const string simbolos = "!@#$%*?";
+            var todos = mayus + minus + digitos + simbolos;
+            if (longitud < 12) longitud = 12;
 
-            var rng = System.Security.Cryptography.RandomNumberGenerator.Create();
-            var chars = new char[longitud];
-            var buf = new byte[longitud];
-            rng.GetBytes(buf);
-            for (int i = 0; i < longitud; i++)
-                chars[i] = (char)('0' + (buf[i] % 10));
-            return new string(chars);
+            var chars = new List<char>
+            {
+                mayus[System.Security.Cryptography.RandomNumberGenerator.GetInt32(mayus.Length)],
+                minus[System.Security.Cryptography.RandomNumberGenerator.GetInt32(minus.Length)],
+                digitos[System.Security.Cryptography.RandomNumberGenerator.GetInt32(digitos.Length)],
+                simbolos[System.Security.Cryptography.RandomNumberGenerator.GetInt32(simbolos.Length)],
+            };
+            while (chars.Count < longitud)
+                chars.Add(todos[System.Security.Cryptography.RandomNumberGenerator.GetInt32(todos.Length)]);
+
+            // Mezcla Fisher-Yates para que los obligatorios no queden al inicio.
+            for (var i = chars.Count - 1; i > 0; i--)
+            {
+                var j = System.Security.Cryptography.RandomNumberGenerator.GetInt32(i + 1);
+                (chars[i], chars[j]) = (chars[j], chars[i]);
+            }
+            return new string(chars.ToArray());
         }
     }
 }

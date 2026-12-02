@@ -416,9 +416,8 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
 
         private static bool UrlValida(string url)
         {
-            var valor = url.Trim();
-            return valor.StartsWith('/') || valor.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-                || valor.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            // Rutas internas o https; sin javascript:, //host ni barras invertidas.
+            return TiendaVirtual.Dominio.Utilidad.EnlaceSeguro.EsValido(url);
         }
 
         private static string Slug(string texto)

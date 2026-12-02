@@ -33,7 +33,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm
         Task<ResultadoOperacion<bool>> VaciarCarritoTrasCobroAsync(Guid usuarioId);
 
         Task<ResultadoOperacion<PaginacionRespuestaDto<OrdenListadoDto>>> ListarMisOrdenesAsync(
-            Guid usuarioId, int pagina, int tamanioPagina);
+            Guid usuarioId, int pagina, int tamanioPagina, string? grupo = null, string? busqueda = null);
+        /// <summary>Conteo de compras propias por grupo (pestañas de "Mis compras").</summary>
+        Task<ResultadoOperacion<Dictionary<string, int>>> ResumenMisOrdenesAsync(Guid usuarioId);
         Task<ResultadoOperacion<OrdenDto>> ObtenerMiOrdenAsync(Guid usuarioId, Guid ordenId);
         Task<ResultadoOperacion<bool>> CambiarEstadoSubordenAsync(
             Guid vendedorUsuarioId, Guid subordenId, TipoEstadoSuborden nuevoEstado);
@@ -48,6 +50,6 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm
             int pagina, int tamanioPagina);
         Task<ResultadoOperacion<OrdenAdminResumenDto>> ObtenerResumenAdminAsync();
         Task<ResultadoOperacion<OrdenDto>> ObtenerAdminDetalleAsync(Guid ordenId);
-        Task<ResultadoOperacion<bool>> CancelarAdminAsync(Guid ordenId, CancelarOrdenAdminDto dto);
+        Task<ResultadoOperacion<bool>> CancelarAdminAsync(Guid ordenId, CancelarOrdenAdminDto dto, Guid? adminId = null);
     }
 }

@@ -29,6 +29,8 @@ namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
     public class AsignarRolDto
     {
         public int RolId { get; set; }
+        /// <summary>Código TOTP del admin que ejecuta (obligatorio para otorgar ADMIN/VERIFICADOR).</summary>
+        public string? CodigoVerificacion { get; set; }
     }
 
     public class CrearUsuarioAdminDto
@@ -52,5 +54,14 @@ namespace TiendaVirtual.Intercambio.Dto.SeguridadXqm
 
         public bool Activo { get; set; } = true;
         public List<string> Roles { get; set; } = new();
+
+        /// <summary>Código TOTP del admin que crea (obligatorio si se otorga ADMIN/VERIFICADOR).</summary>
+        public string? CodigoVerificacion { get; set; }
+    }
+
+    /// <summary>Cuerpo opcional de acciones sensibles sobre usuarios (step-up).</summary>
+    public class AccionSensibleDto
+    {
+        public string? CodigoVerificacion { get; set; }
     }
 }

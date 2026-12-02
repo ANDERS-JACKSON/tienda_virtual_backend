@@ -16,5 +16,8 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public string? Notas { get; set; }
         public EnvioDto? Envio { get; set; }
         public List<ItemOrdenDto> Items { get; set; } = new();
+        public decimal? TasaComision { get; set; }
+        public string? MotivoCancelacion { get; set; }
+        public List<OrdenHistorialDto> Historial { get; set; } = new();
     }
 }

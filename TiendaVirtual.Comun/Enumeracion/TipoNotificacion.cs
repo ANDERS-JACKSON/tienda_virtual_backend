@@ -37,5 +37,8 @@ namespace TiendaVirtual.Comun.Enumeracion
 
         public const string MensajeContactoNuevo = "MENSAJE_CONTACTO_NUEVO";
         public const string MensajeContactoRespondido = "MENSAJE_CONTACTO_RESPONDIDO";
+
+        // Seguridad
+        public const string SeguridadPrivilegios = "SEGURIDAD_PRIVILEGIOS";
     }
 }

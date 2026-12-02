@@ -96,6 +96,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var cantidadFinal = (existente?.Cantidad ?? 0) + dto.Cantidad;
                 var stockDisponible = ObtenerStockDisponible(variante);
 
+                // Agregar varias veces suma: tope por línea igual al del DTO (los
+                // patrones PDF no tienen stock y si no, crecerían sin límite).
+                if (cantidadFinal > 999)
+                    return ResultadoOperacion<CarritoDto>.SetError("Puedes llevar como máximo 999 unidades por producto.");
+
                 if (cantidadFinal > stockDisponible)
                     return ResultadoOperacion<CarritoDto>.SetError(
                         "No hay stock suficiente para la cantidad que pediste.");

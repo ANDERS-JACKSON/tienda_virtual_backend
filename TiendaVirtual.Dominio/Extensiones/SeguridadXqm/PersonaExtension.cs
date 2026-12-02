@@ -25,7 +25,7 @@ namespace TiendaVirtual.Dominio.Extensiones.SeguridadXqm
             persona.TipoDocumento = (TipoDocumentoIdentidad)dto.TipoDocumento.Id;
             persona.NumeroDocumento = string.IsNullOrWhiteSpace(dto.NumeroDocumento)
                 ? null
-                : dto.NumeroDocumento.Normalizar();
+                : Persona.NormalizarDocumento(persona.TipoDocumento, dto.NumeroDocumento);
             persona.ApellidoPaterno = dto.ApellidoPaterno?.Normalizar_null();
             persona.ApellidoMaterno = dto.ApellidoMaterno?.Normalizar_null();
             persona.Nombres = dto.Nombres.Normalizar();

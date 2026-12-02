@@ -171,15 +171,10 @@ namespace TiendaVirtual.Api.Controllers.SeguridadXqm
             return resultado.Exito ? Ok(resultado) : BadRequest(resultado);
         }
 
-        [HttpPost("registrar-administrador")]
-        [Authorize(Roles = "ADMIN")]
-        public async Task<ActionResult<ResultadoOperacion<RegistroRespuestaDto>>> RegistrarAdministrador(
-            [FromBody] RegistroAdministradorDto dto)
-        {
-            var (ip, agente) = ObtenerDatosCliente();
-            var resultado = await _servicio.RegistrarAdministradorAsync(dto, ip, agente);
-            return resultado.Exito ? Ok(resultado) : BadRequest(resultado);
-        }
+        // Seguridad: ya no existe un endpoint dedicado para "registrar administrador".
+        // Las cuentas con privilegios solo se crean/otorgan desde /api/Usuario/admin,
+        // con el código 2FA del administrador que lo hace, separación de funciones y
+        // alerta por correo a todos los administradores.
 
         /// <summary>
         /// "Olvidé mi contraseña". El usuario provee su correo; el sistema

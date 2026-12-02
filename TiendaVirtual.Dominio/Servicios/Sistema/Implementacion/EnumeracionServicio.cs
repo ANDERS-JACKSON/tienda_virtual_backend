@@ -1,3 +1,4 @@
+using TiendaVirtual.Dominio.Modelo.SeguridadXqm;
 using TiendaVirtual.Comun.Enumeracion;
 using TiendaVirtual.Intercambio;
 using TiendaVirtual.Intercambio.Dto.Sistema;
@@ -46,7 +47,9 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
                 Id = (int)tipo,
                 Nombre = tipo.GetDescription(),
                 Etiqueta = ObtenerEtiquetaDocumento(tipo),
-                LongitudDocumento = ObtenerLongitudDocumento(tipo),
+                LongitudDocumento = Persona.ReglaDocumento(tipo).Maximo,
+                LongitudMinima = Persona.ReglaDocumento(tipo).Minimo,
+                Alfanumerico = Persona.ReglaDocumento(tipo).Alfanumerico,
             };
 
         private static string ObtenerEtiquetaDocumento(TipoDocumentoIdentidad tipo) => tipo switch
@@ -57,12 +60,5 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
             _ => tipo.GetDescription(),
         };
 
-        private static int ObtenerLongitudDocumento(TipoDocumentoIdentidad tipo) => tipo switch
-        {
-            TipoDocumentoIdentidad.DNI => 8,
-            TipoDocumentoIdentidad.CarnetExtranjeria => 12,
-            TipoDocumentoIdentidad.Pasaporte => 9,
-            _ => 0,
-        };
     }
 }

@@ -34,6 +34,39 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
         public virtual ICollection<Usuario> Usuarios { get; set; } = new List<Usuario>();
         public virtual ICollection<Direccion> Direcciones { get; set; } = new List<Direccion>();
 
+        /// <summary>
+        /// Regla única por tipo de documento (la API la publica en /Enumeracion para el formulario).
+        /// DNI: 8 dígitos. CE: 12 dígitos. Pasaporte: 6 a 12 letras o números.
+        /// </summary>
+        public static (int Minimo, int Maximo, bool Alfanumerico) ReglaDocumento(TipoDocumentoIdentidad tipo) => tipo switch
+        {
+            TipoDocumentoIdentidad.DNI => (8, 8, false),
+            TipoDocumentoIdentidad.CarnetExtranjeria => (12, 12, false),
+            TipoDocumentoIdentidad.Pasaporte => (6, 12, true),
+            _ => (1, 20, false),
+        };
+
+        /// <summary>Quita espacios/guiones; los alfanuméricos van en mayúsculas.</summary>
+        public static string NormalizarDocumento(TipoDocumentoIdentidad tipo, string? valor)
+        {
+            var crudo = valor ?? string.Empty;
+            return ReglaDocumento(tipo).Alfanumerico
+                ? new string(crudo.Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant()
+                : new string(crudo.Where(char.IsAsciiDigit).ToArray());
+        }
+
+        public static string? ValidarNumeroDocumento(TipoDocumentoIdentidad tipo, string numero)
+        {
+            var (min, max, alfa) = ReglaDocumento(tipo);
+            if (alfa ? !numero.All(char.IsAsciiLetterOrDigit) : !numero.All(char.IsAsciiDigit))
+                return alfa ? "El pasaporte solo puede tener letras y números" : "El número de documento solo lleva números";
+            if (numero.Length < min || numero.Length > max)
+                return min == max
+                    ? $"El número de documento debe tener {min} dígitos"
+                    : $"El número de documento debe tener entre {min} y {max} caracteres";
+            return null;
+        }
+
         public ResultadoOperacion<bool> Validar()
         {
             var respuesta = EntidadValidador.ValidarCamposRequeridos(this);
@@ -44,21 +77,9 @@ namespace TiendaVirtual.Dominio.Modelo.SeguridadXqm
 
                 if (!string.IsNullOrWhiteSpace(NumeroDocumento))
                 {
-                    switch (TipoDocumento)
-                    {
-                        case TipoDocumentoIdentidad.DNI:
-                            if (NumeroDocumento.Length != 8)
-                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 8 dígitos");
-                            break;
-                        case TipoDocumentoIdentidad.CarnetExtranjeria:
-                            if (NumeroDocumento.Length != 12)
-                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 12 dígitos");
-                            break;
-                        case TipoDocumentoIdentidad.Pasaporte:
-                            if (NumeroDocumento.Length != 9)
-                                return ResultadoOperacion<bool>.SetError("El número de documento debe tener 9 dígitos");
-                            break;
-                    }
+                    var error = ValidarNumeroDocumento(TipoDocumento, NumeroDocumento);
+                    if (error != null)
+                        return ResultadoOperacion<bool>.SetError(error);
                 }
 
                 if (FechaNacimiento.HasValue && FechaNacimiento > DateOnly.FromDateTime(DateTime.Now))

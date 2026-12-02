@@ -49,9 +49,11 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
         public string? ArchivoPatronUrl { get; set; }
 
         /// <summary>Solo se usa cuando TieneVariantes = false.</summary>
+        [Range(0, int.MaxValue, ErrorMessage = "El stock inicial no puede ser negativo.")]
         public int CantidadInicial { get; set; }
 
         /// <summary>Solo se usa cuando TieneVariantes = false.</summary>
+        [Range(0, int.MaxValue, ErrorMessage = "El stock inicial no puede ser negativo.")]
         public int UmbralStockBajo { get; set; } = 5;
 
         public List<CrearVarianteDto> Variantes { get; set; } = new();

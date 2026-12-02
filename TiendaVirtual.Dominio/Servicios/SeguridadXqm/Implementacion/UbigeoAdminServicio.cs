@@ -124,6 +124,11 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
             }
+            catch (DbUpdateException ex)
+            {
+                _logger.LogWarning(ex, "Ubigeo en uso: EliminarDepartamentoAsync");
+                return ResultadoOperacion<bool>.SetError("No se puede eliminar: el departamento está en uso (zonas de envío, puntos de recojo o tiendas).");
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error EliminarDepartamentoAsync");
@@ -266,6 +271,11 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 _context.Provincias.Remove(prov);
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
+            }
+            catch (DbUpdateException ex)
+            {
+                _logger.LogWarning(ex, "Ubigeo en uso: EliminarProvinciaAsync");
+                return ResultadoOperacion<bool>.SetError("No se puede eliminar: la provincia está en uso (zonas de envío o puntos de recojo).");
             }
             catch (Exception ex)
             {
@@ -410,10 +420,25 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (enUso)
                     return ResultadoOperacion<bool>.SetError(
                         "No se puede eliminar: hay direcciones de usuarios que usan este distrito.");
+                if (await _context.ZonasEnvioCobertura.AnyAsync(c => c.DistritoCodigo == id))
+                    return ResultadoOperacion<bool>.SetError(
+                        "No se puede eliminar: una zona de envío cubre este distrito. Quítalo de la zona primero.");
+                if (await _context.PuntosRecojo.AnyAsync(p => p.UbigeoDistrito == id))
+                    return ResultadoOperacion<bool>.SetError(
+                        "No se puede eliminar: un punto de recojo está en este distrito.");
+                if (await _context.Vendedores.AnyAsync(v => v.DistritoId == id))
+                    return ResultadoOperacion<bool>.SetError(
+                        "No se puede eliminar: hay tiendas ubicadas en este distrito.");
 
                 _context.Distritos.Remove(dist);
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
+            }
+            catch (DbUpdateException ex)
+            {
+                // Red de seguridad: cualquier otra referencia (llave foránea) en BD.
+                _logger.LogWarning(ex, "Distrito en uso al eliminar {Id}", id);
+                return ResultadoOperacion<bool>.SetError("No se puede eliminar: el distrito está en uso.");
             }
             catch (Exception ex)
             {

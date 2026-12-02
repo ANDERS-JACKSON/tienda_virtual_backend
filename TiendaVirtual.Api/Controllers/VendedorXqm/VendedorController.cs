@@ -192,11 +192,22 @@ namespace TiendaVirtual.Api.Controllers.VendedorXqm
         public async Task<ActionResult<ResultadoOperacion<PaginacionRespuestaDto<PedidoVendedorDto>>>> MisPedidos(
             [FromQuery] TipoEstadoSuborden? estado = null,
             [FromQuery] int pagina = 1,
-            [FromQuery] int tamanioPagina = 20)
+            [FromQuery] int tamanioPagina = 20,
+            [FromQuery] string? busqueda = null)
         {
             var usuarioId = ObtenerUsuarioId();
             if (usuarioId == null) return Unauthorized();
-            var r = await _servicio.ListarMisPedidosAsync(usuarioId.Value, estado, pagina, tamanioPagina);
+            var r = await _servicio.ListarMisPedidosAsync(usuarioId.Value, estado, pagina, tamanioPagina, busqueda);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
+        [HttpGet("mis-pedidos/resumen")]
+        [Authorize(Roles = "VENDEDOR")]
+        public async Task<ActionResult<ResultadoOperacion<Dictionary<int, int>>>> MisPedidosResumen()
+        {
+            var usuarioId = ObtenerUsuarioId();
+            if (usuarioId == null) return Unauthorized();
+            var r = await _servicio.ResumenMisPedidosAsync(usuarioId.Value);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

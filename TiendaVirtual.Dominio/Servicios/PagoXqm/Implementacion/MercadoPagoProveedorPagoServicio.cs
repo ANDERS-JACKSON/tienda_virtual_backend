@@ -431,8 +431,11 @@ namespace TiendaVirtual.Dominio.Servicios.PagoXqm.Implementacion
         private static ResultadoPagoDto MapearResultado(Payment payment)
         {
             var status = (payment.Status ?? string.Empty).ToLowerInvariant();
-            var exitoso = status == "approved";
-            var pendiente = status is "pending" or "in_process" or "authorized";
+            // "Aprobado" sin monto informado no se da por pagado (nadie debe asumir el
+            // monto esperado): se trata como pendiente hasta que una consulta lo traiga.
+            var exitoso = status == "approved" && payment.TransactionAmount.HasValue;
+            var pendiente = status is "pending" or "in_process" or "authorized"
+                || (status == "approved" && !payment.TransactionAmount.HasValue);
 
             return new ResultadoPagoDto
             {

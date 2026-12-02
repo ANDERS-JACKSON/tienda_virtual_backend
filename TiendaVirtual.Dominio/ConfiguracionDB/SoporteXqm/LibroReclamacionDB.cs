@@ -31,6 +31,13 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.SoporteXqm
             builder.Property(e => e.Fecha).HasColumnName("fecha");
             builder.Property(e => e.FechaLimiteRespuesta).HasColumnName("fecha_limite_respuesta");
             builder.Property(e => e.ConstanciaEnviadaEn).HasColumnName("constancia_enviada_en");
+            builder.Property(e => e.Respuesta).HasColumnName("respuesta");
+            builder.Property(e => e.FechaRespuesta).HasColumnName("fecha_respuesta");
+            builder.Property(e => e.RespondidoPor).HasColumnName("respondido_por");
+            builder.Property(e => e.RespuestaEnviadaEn).HasColumnName("respuesta_enviada_en");
+            builder.Property(e => e.OrdenId).HasColumnName("orden_id");
+            builder.Property(e => e.VendedorId).HasColumnName("vendedor_id");
+            builder.Property(e => e.DireccionIp).HasColumnName("direccion_ip").HasMaxLength(45);
             builder.HasIndex(e => e.Numero).IsUnique().HasDatabaseName("uq_libro_reclamacion_numero");
         }
     }

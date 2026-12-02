@@ -683,9 +683,24 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (usuario == null)
                     return ResultadoOperacion<bool>.SetError("Usuario no encontrado.");
 
-                if (!BCrypt.Net.BCrypt.Verify(contrasenaActual, usuario.Contrasena))
-                    return ResultadoOperacion<bool>.SetError("La contraseña actual es incorrecta.");
+                // Mismo bloqueo por intentos que el login: con una sesión robada no se
+                // puede adivinar la contraseña actual sin límite.
+                if (EstaBloqueado(usuario))
+                    return ResultadoOperacion<bool>.SetError(
+                        "Demasiados intentos fallidos. Intenta de nuevo en unos minutos.");
 
+                if (!BCrypt.Net.BCrypt.Verify(contrasenaActual, usuario.Contrasena))
+                {
+                    RegistrarFalloAcceso(usuario);
+                    await _context.SaveChangesAsync();
+                    await _auditoria.RegistrarAsync("clave.cambio_fallo", usuario.UsuarioId, null, null);
+                    return ResultadoOperacion<bool>.SetError("La contraseña actual es incorrecta.");
+                }
+
+                if (BCrypt.Net.BCrypt.Verify(contrasenaNueva, usuario.Contrasena))
+                    return ResultadoOperacion<bool>.SetError("La nueva contraseña debe ser distinta de la actual.");
+
+                RegistrarExitoAcceso(usuario);
                 usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(contrasenaNueva);
                 usuario.ForzarCambioClave = false;
 
@@ -907,7 +922,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
             if (!string.IsNullOrWhiteSpace(personaDto.NumeroDocumento))
             {
                 var tipoDocumento = (TipoDocumentoIdentidad)personaDto.TipoDocumento.Id;
-                var documento = personaDto.NumeroDocumento.Trim();
+                var documento = Persona.NormalizarDocumento(tipoDocumento, personaDto.NumeroDocumento);
                 if (await _context.Personas.AnyAsync(p =>
                         p.TipoDocumento == tipoDocumento &&
                         p.NumeroDocumento == documento))

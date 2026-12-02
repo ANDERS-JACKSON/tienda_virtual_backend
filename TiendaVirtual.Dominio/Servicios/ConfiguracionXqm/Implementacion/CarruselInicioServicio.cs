@@ -101,6 +101,10 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                 if (!string.IsNullOrWhiteSpace(dto.ImagenMovilUrl) && !IdentificadorMedia.EsValido(dto.ImagenMovilUrl))
                     return ResultadoOperacion<CarruselInicioAdminDto>.SetError(IdentificadorMedia.MensajeError);
 
+                var errorEnlace = ErrorEnlaces(dto.EnlaceUrl, dto.EnlaceSecundarioUrl);
+                if (errorEnlace != null)
+                    return ResultadoOperacion<CarruselInicioAdminDto>.SetError(errorEnlace);
+
                 var maxOrden = await _context.CarruselesInicio.MaxAsync(c => (int?)c.Orden) ?? 0;
                 var entidad = new CarruselInicio
                 {
@@ -150,6 +154,10 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
                 if (entidad == null)
                     return ResultadoOperacion<CarruselInicioAdminDto>.SetError(
                         "Imagen del carrusel no encontrada.");
+
+                var errorEnlace = ErrorEnlaces(dto.EnlaceUrl, dto.EnlaceSecundarioUrl);
+                if (errorEnlace != null)
+                    return ResultadoOperacion<CarruselInicioAdminDto>.SetError(errorEnlace);
 
                 entidad.ImagenUrl = dto.ImagenUrl.Trim();
                 entidad.Titulo = NormalizarOpcional(dto.Titulo, 120);
@@ -272,5 +280,14 @@ namespace TiendaVirtual.Dominio.Servicios.ConfiguracionXqm.Implementacion
             Activo = c.Activo,
             Orden = c.Orden
         };
+
+        private static string? ErrorEnlaces(string? principal, string? secundario)
+        {
+            if (!string.IsNullOrWhiteSpace(principal) && !TiendaVirtual.Dominio.Utilidad.EnlaceSeguro.EsValido(principal))
+                return "El enlace principal debe ser una ruta interna (/catalogo) o una URL https://.";
+            if (!string.IsNullOrWhiteSpace(secundario) && !TiendaVirtual.Dominio.Utilidad.EnlaceSeguro.EsValido(secundario))
+                return "El enlace del botón secundario debe ser una ruta interna (/novedades) o una URL https://.";
+            return null;
+        }
     }
 }

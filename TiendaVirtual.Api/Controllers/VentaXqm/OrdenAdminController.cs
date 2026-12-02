@@ -48,7 +48,8 @@ namespace TiendaVirtual.Api.Controllers.VentaXqm
         public async Task<ActionResult<ResultadoOperacion<bool>>> Cancelar(
             Guid ordenId, [FromBody] CancelarOrdenAdminDto dto)
         {
-            var r = await _servicio.CancelarAdminAsync(ordenId, dto);
+            var adminId = Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : (Guid?)null;
+            var r = await _servicio.CancelarAdminAsync(ordenId, dto, adminId);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
     }

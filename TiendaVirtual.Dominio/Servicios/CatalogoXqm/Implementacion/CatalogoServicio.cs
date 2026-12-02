@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Text;
 using System.Threading.Tasks;
 using TiendaVirtual.Comun.Enumeracion;
@@ -54,22 +55,17 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .Include(p => p.Imagenes)
                     .Include(p => p.Variantes).ThenInclude(v => v.Stock)
                     .Where(p => p.Estado == TipoEstadoProducto.Activo &&
+                                (p.MotivoPausaAdmin == null || p.MotivoPausaAdmin == "") &&
                                 p.Vendedor.Estado == TipoEstadoVendedor.Activo)
                     .DondeVendedorTienePlanActivo(_context, now);
 
                 query = await AplicarFiltrosPublicosAsync(query, filtros, now, filtrarPorTienda: true);
 
-                // Precio efectivo = min variante activa o PrecioBase (mismo criterio que el filtro)
+                // Precio efectivo = el que muestra la tarjeta (variante más barata con la oferta vigente)
                 query = filtros.OrdenarPor switch
                 {
-                    "precio_asc" => query.OrderBy(p =>
-                        p.Variantes.Any(v => v.Activa)
-                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                            : (p.PrecioBase ?? 0)),
-                    "precio_desc" => query.OrderByDescending(p =>
-                        p.Variantes.Any(v => v.Activa)
-                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                            : (p.PrecioBase ?? 0)),
+                    "precio_asc" => query.OrderBy(PrecioEfectivo(now)).ThenBy(p => p.ProductoId),
+                    "precio_desc" => query.OrderByDescending(PrecioEfectivo(now)).ThenBy(p => p.ProductoId),
                     "mas_vendidos" => query.OrderByDescending(p => p.Ventas),
                     "mejor_calificados" => query.OrderByDescending(p => p.CalificacionPromedio)
                                                 .ThenByDescending(p => p.TotalResenas),
@@ -128,7 +124,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .Include(p => p.Variantes).ThenInclude(v => v.Stock)
                     .Include(p => p.Imagenes)
                     .Include(p => p.Ofertas).ThenInclude(o => o.VariantesEnlazadas)
-                    .FirstOrDefaultAsync(p => p.Slug == slug && p.Estado == TipoEstadoProducto.Activo);
+                    .FirstOrDefaultAsync(p => p.Slug == slug && p.Estado == TipoEstadoProducto.Activo &&
+                        (p.MotivoPausaAdmin == null || p.MotivoPausaAdmin == ""));
 
                 if (producto == null)
                     return ResultadoOperacion<ProductoDetalleDto>.SetError("Producto no encontrado.");
@@ -246,6 +243,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                                 p.Tipo == tipoProducto &&
                                 p.ProductoId != producto.ProductoId &&
                                 p.Estado == TipoEstadoProducto.Activo &&
+                                (p.MotivoPausaAdmin == null || p.MotivoPausaAdmin == "") &&
                                 p.Vendedor.Estado == TipoEstadoVendedor.Activo)
                     .DondeVendedorTienePlanActivo(_context, nowRelacionados)
                     .OrderByDescending(p => p.Ventas)
@@ -293,6 +291,16 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             DateTime now,
             bool filtrarPorTienda)
         {
+            // Endpoint público: listas y texto con tope para que una URL manipulada
+            // no genere consultas enormes (cientos de ids o búsquedas kilométricas).
+            const int maxIds = 30;
+            filtros.CategoriaIds = filtros.CategoriaIds?.Distinct().Take(maxIds).ToList();
+            filtros.VendedorIds = filtros.VendedorIds?.Distinct().Take(maxIds).ToList();
+            filtros.AtributoFiltros = filtros.AtributoFiltros?.Take(maxIds).ToList();
+            if (filtros.Busqueda?.Length > 100) filtros.Busqueda = filtros.Busqueda[..100];
+            if (filtros.PrecioMin < 0) filtros.PrecioMin = null;
+            if (filtros.PrecioMax < 0) filtros.PrecioMax = null;
+
             var idsCategoriaSolicitados = new List<int>();
             if (filtros.CategoriaIds is { Count: > 0 })
                 idsCategoriaSolicitados.AddRange(filtros.CategoriaIds);
@@ -332,19 +340,13 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             if (filtros.PrecioMin.HasValue)
             {
                 var min = filtros.PrecioMin.Value;
-                query = query.Where(p =>
-                    (p.Variantes.Any(v => v.Activa)
-                        ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                        : (p.PrecioBase ?? 0)) >= min);
+                query = query.Where(CompararPrecio(now, min, mayorIgual: true));
             }
 
             if (filtros.PrecioMax.HasValue)
             {
                 var max = filtros.PrecioMax.Value;
-                query = query.Where(p =>
-                    (p.Variantes.Any(v => v.Activa)
-                        ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
-                        : (p.PrecioBase ?? 0)) <= max);
+                query = query.Where(CompararPrecio(now, max, mayorIgual: false));
             }
 
             if (filtros.TipoProducto.HasValue)
@@ -375,6 +377,40 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             query = AplicarFiltrosAtributo(query, ParseAtributoFiltros(filtros.AtributoFiltros));
 
             return query;
+        }
+
+        /// <summary>
+        /// Precio que muestra la tarjeta del catálogo, traducible a SQL: variante activa más
+        /// barata (o precio base) con la oferta vigente a nivel producto más reciente
+        /// (porcentaje, o precio fijo si hay una sola variante). Antes ordenar/filtrar por
+        /// precio ignoraba las ofertas y no coincidía con lo que se ve.
+        /// </summary>
+        private static Expression<Func<Producto, decimal>> PrecioEfectivo(DateTime now) => p =>
+            p.Ofertas
+                .Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now && o.Alcance != Oferta.AlcanceVariante)
+                .OrderByDescending(o => o.OfertaId)
+                .Select(o => o.PorcentajeDescuento > 0
+                    ? (decimal?)((p.Variantes.Any(v => v.Activa)
+                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
+                            : (p.PrecioBase ?? 0)) * (1 - o.PorcentajeDescuento!.Value / 100m))
+                    : (o.PrecioOferta > 0 && p.Variantes.Count(v => v.Activa) <= 1 &&
+                       o.PrecioOferta < (p.Variantes.Any(v => v.Activa)
+                            ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
+                            : (p.PrecioBase ?? 0))
+                        ? o.PrecioOferta
+                        : (decimal?)null))
+                .FirstOrDefault()
+            ?? (p.Variantes.Any(v => v.Activa)
+                ? p.Variantes.Where(v => v.Activa).Min(v => v.Precio)
+                : (p.PrecioBase ?? 0));
+
+        private static Expression<Func<Producto, bool>> CompararPrecio(DateTime now, decimal limite, bool mayorIgual)
+        {
+            var precio = PrecioEfectivo(now);
+            var cuerpo = mayorIgual
+                ? Expression.GreaterThanOrEqual(precio.Body, Expression.Constant(limite))
+                : Expression.LessThanOrEqual(precio.Body, Expression.Constant(limite));
+            return Expression.Lambda<Func<Producto, bool>>(cuerpo, precio.Parameters);
         }
 
         private static List<(string Slug, List<string> Valores)> ParseAtributoFiltros(List<string>? raw)
@@ -643,6 +679,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 var now = DateTime.UtcNow;
                 var query = _context.Productos.AsNoTracking()
                     .Where(p => p.Estado == TipoEstadoProducto.Activo &&
+                                (p.MotivoPausaAdmin == null || p.MotivoPausaAdmin == "") &&
                                 p.Vendedor.Estado == TipoEstadoVendedor.Activo)
                     .DondeVendedorTienePlanActivo(_context, now);
 

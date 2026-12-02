@@ -13,6 +13,7 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm
         Task<ResultadoOperacion<ReporteProductosPeriodoDto>> ProductosAsync(int anio, int mes);
         Task<ResultadoOperacion<ReporteCategoriasTiendasDto>> CategoriasTiendasAsync(int anio, int mes);
         Task<ResultadoOperacion<ReporteEnviosPeriodoDto>> EnviosAsync(int anio, int mes);
+        Task<ResultadoOperacion<ReporteLiquidacionTiendasDto>> LiquidacionTiendasAsync(int anio, int mes);
         Task<ResultadoOperacion<ReporteCuponesPeriodoDto>> CuponesAsync(int anio, int mes);
         Task<ResultadoOperacion<ReporteInventarioPeriodoDto>> InventarioAsync(
             int anio, int mes, int pagina = 1, int tamanioPagina = 20, string? busqueda = null);

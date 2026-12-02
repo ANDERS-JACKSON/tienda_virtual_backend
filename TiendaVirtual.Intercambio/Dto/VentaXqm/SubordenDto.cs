@@ -17,6 +17,7 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public decimal MontoEnvio { get; set; }
         public decimal MontoComision { get; set; }
         public decimal MontoVendedor { get; set; }
+        public decimal? TasaComision { get; set; }
         public EnumeracionDto Estado { get; set; } = null!;
         public DateTime? FechaEnvio { get; set; }
         public DateTime? FechaEntrega { get; set; }

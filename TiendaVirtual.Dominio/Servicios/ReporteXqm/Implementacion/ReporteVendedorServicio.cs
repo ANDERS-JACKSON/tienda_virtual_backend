@@ -66,6 +66,8 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                 }
 
                 var categorias = await VentasPorCategoriaAsync(vendedor.VendedorId, actual);
+                var atencion = await AtencionAsync(vendedor.VendedorId);
+                var cobros = await CobrosAsync(vendedor.VendedorId, actual);
 
                 return ResultadoOperacion<ReporteVendedorEscritorioDto>.SetExito(
                     new ReporteVendedorEscritorioDto
@@ -82,7 +84,9 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                             Comparacion = "Comparado con " + anterior.Etiqueta.ToLowerInvariant(),
                             Puntos = puntos
                         },
-                        VentasPorCategoria = categorias
+                        VentasPorCategoria = categorias,
+                        Atencion = atencion,
+                        Cobros = cobros
                     });
             }
             catch (Exception ex)
@@ -91,6 +95,68 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                 return ResultadoOperacion<ReporteVendedorEscritorioDto>.SetError(
                     "Ocurrió un error inesperado. Intente nuevamente.");
             }
+        }
+
+        /// <summary>Lo que la tienda debe atender hoy.</summary>
+        private async Task<List<ReporteEscritorioAtencionDto>> AtencionAsync(int vendedorId)
+        {
+            var porPreparar = await _context.Subordenes.AsNoTracking()
+                .CountAsync(s => s.VendedorId == vendedorId && s.Estado == TipoEstadoSuborden.EnPreparacion);
+            var enCamino = await _context.Subordenes.AsNoTracking()
+                .CountAsync(s => s.VendedorId == vendedorId && s.Estado == TipoEstadoSuborden.EnCamino);
+            var stockBajo = await _context.Stocks.AsNoTracking()
+                .CountAsync(st => st.Variante.Producto.VendedorId == vendedorId
+                    && st.Variante.Activa
+                    && st.Variante.Producto.Estado == TipoEstadoProducto.Activo
+                    && st.Variante.Producto.Tipo != TipoProducto.Patron
+                    && st.CantidadDisponible <= st.UmbralStockBajo);
+            var resenas = await _context.ResenasProducto.AsNoTracking()
+                .CountAsync(r => r.Producto.VendedorId == vendedorId && r.RespuestaVendedor == null);
+            var reclamos = await _context.LibrosReclamacion.AsNoTracking()
+                .CountAsync(r => r.VendedorId == vendedorId && r.Estado == "pendiente");
+            var pausadosAdmin = await _context.Productos.AsNoTracking()
+                .CountAsync(p => p.VendedorId == vendedorId && p.MotivoPausaAdmin != null);
+
+            static ReporteEscritorioAtencionDto Item(string clave, string etiqueta, string detalle, int total, string tono) =>
+                new() { Clave = clave, Etiqueta = etiqueta, Detalle = detalle, Total = total, Tono = tono };
+
+            return
+            [
+                Item("por_preparar", "Por preparar y enviar", "Pedidos pagados esperando despacho", porPreparar, porPreparar > 0 ? "ambar" : "gris"),
+                Item("en_camino", "En camino", "Marca como entregados al confirmar", enCamino, "azul"),
+                Item("stock_bajo", "Stock bajo", "Variantes por reponer", stockBajo, stockBajo > 0 ? "rosa" : "gris"),
+                Item("resenas", "Reseñas sin responder", "Responder mejora tu reputación", resenas, "violeta"),
+                Item("reclamos", "Reclamos abiertos", "Libro de Reclamaciones", reclamos, reclamos > 0 ? "rosa" : "gris"),
+                Item("pausados", "Pausados por administración", "Revisa el motivo y corrige", pausadosAdmin, pausadosAdmin > 0 ? "rosa" : "gris"),
+            ];
+        }
+
+        private async Task<ReporteVendedorCobrosDto> CobrosAsync(int vendedorId, Periodo p)
+        {
+            var subs = PedidosPagados(vendedorId);
+            var liquidable = await subs.Where(s => s.Estado == TipoEstadoSuborden.Entregada).SumAsync(s => (decimal?)s.MontoVendedor) ?? 0m;
+            var enCurso = await subs.Where(s => s.Estado == TipoEstadoSuborden.EnPreparacion || s.Estado == TipoEstadoSuborden.EnCamino)
+                .SumAsync(s => (decimal?)s.MontoVendedor) ?? 0m;
+            var periodo = await subs.Where(s => s.Orden.Fecha >= p.Desde && s.Orden.Fecha < p.HastaExclusivo)
+                .GroupBy(_ => 1)
+                .Select(g => new { Ventas = g.Sum(s => s.Subtotal), Comision = g.Sum(s => s.MontoComision), Neto = g.Sum(s => s.MontoVendedor) })
+                .FirstOrDefaultAsync();
+            var plan = await _context.Suscripciones.AsNoTracking()
+                .Where(s => s.VendedorId == vendedorId
+                    && (s.Estado == TipoEstadoSuscripcion.Activa || s.Estado == TipoEstadoSuscripcion.EnPrueba))
+                .OrderByDescending(s => s.SuscripcionId)
+                .Select(s => new { s.Plan.Nombre, s.Plan.TasaComision })
+                .FirstOrDefaultAsync();
+            return new ReporteVendedorCobrosDto
+            {
+                NetoLiquidable = liquidable,
+                NetoEnCurso = enCurso,
+                VentasPeriodo = periodo?.Ventas ?? 0m,
+                ComisionPeriodo = periodo?.Comision ?? 0m,
+                NetoPeriodo = periodo?.Neto ?? 0m,
+                TasaComisionPlan = plan?.TasaComision,
+                PlanNombre = plan?.Nombre,
+            };
         }
 
         private IQueryable<Suborden> PedidosPagados(int vendedorId) =>

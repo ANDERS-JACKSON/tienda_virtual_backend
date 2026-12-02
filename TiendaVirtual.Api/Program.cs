@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TiendaVirtual.Api.Extensiones;
@@ -74,13 +75,46 @@ namespace TiendaVirtual.Api
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = ctx =>
+                    OnTokenValidated = async ctx =>
                     {
                         if (ctx.Principal?.HasClaim(c => c.Type == "scope") == true)
                         {
                             ctx.Fail("Este token no puede usarse en endpoints normales.");
+                            return;
                         }
-                        return Task.CompletedTask;
+
+                        // Revalidación contra la BD (caché corta): una cuenta suspendida o a la
+                        // que se le quitó un rol pierde el acceso de inmediato, no al vencer el JWT.
+                        var sub = ctx.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                        if (!Guid.TryParse(sub, out var usuarioId))
+                        {
+                            ctx.Fail("Token inválido.");
+                            return;
+                        }
+
+                        var cache = ctx.HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
+                        var clave = $"sesion-vigente:{usuarioId}";
+                        if (!cache.TryGetValue(clave, out EstadoSesion? estado))
+                        {
+                            var db = ctx.HttpContext.RequestServices.GetRequiredService<TiendaVirtualDbContext>();
+                            estado = await db.Usuarios.AsNoTracking()
+                                .Where(u => u.UsuarioId == usuarioId)
+                                .Select(u => new EstadoSesion(
+                                    u.Estado == TiendaVirtual.Comun.Enumeracion.TipoEstadoUsuario.Activo,
+                                    u.UsuarioRoles.Select(ur => ur.Rol.Nombre).ToList()))
+                                .FirstOrDefaultAsync();
+                            cache.Set(clave, estado, TimeSpan.FromSeconds(30));
+                        }
+
+                        if (estado == null || !estado.Activo)
+                        {
+                            ctx.Fail("La cuenta no está activa.");
+                            return;
+                        }
+
+                        var rolesToken = ctx.Principal!.FindAll(ClaimTypes.Role).Select(c => c.Value);
+                        if (rolesToken.Any(r => !estado.Roles.Contains(r, StringComparer.OrdinalIgnoreCase)))
+                            ctx.Fail("Los permisos de tu cuenta cambiaron. Inicia sesión de nuevo.");
                     }
                 };
             });
@@ -231,6 +265,18 @@ namespace TiendaVirtual.Api
                             QueueLimit = 0,
                         }));
 
+                // Probar códigos de cupón: límite bajo para que no se puedan adivinar
+                // por fuerza bruta (aplica a revisar y aplicar cupón).
+                options.AddPolicy("cupones", httpContext =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+                        factory: _ => new FixedWindowRateLimiterOptions
+                        {
+                            Window = TimeSpan.FromMinutes(10),
+                            PermitLimit = 15,
+                            QueueLimit = 0,
+                        }));
+
                 // A4+M12: políticas específicas para los puntos de entrada de
                 // autenticación/contacto, partidas por IP (no hay usuario aún en la
                 // mayoría de estos casos).
@@ -367,6 +413,9 @@ namespace TiendaVirtual.Api
 
             app.Run();
         }
+
+        /// <summary>Foto mínima de la cuenta para revalidar el JWT en cada request.</summary>
+        private sealed record EstadoSesion(bool Activo, List<string> Roles);
 
         /// <summary>
         /// C3: valida que los secretos críticos no sean un placeholder ni estén vacíos.

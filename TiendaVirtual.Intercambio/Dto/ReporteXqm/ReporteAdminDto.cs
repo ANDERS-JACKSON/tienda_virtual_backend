@@ -259,5 +259,34 @@ namespace TiendaVirtual.Intercambio.Dto.ReporteXqm
         public List<ReporteEstadoDto> PedidosPorEstado { get; set; } = new();
         public List<OrdenAdminListadoDto> UltimosPedidos { get; set; } = new();
         public List<ReporteEscritorioAtencionDto> Atencion { get; set; } = new();
+        public ReporteEscritorioMarketplaceDto Marketplace { get; set; } = new();
+    }
+
+    /// <summary>Indicadores de plataforma multitienda (periodo actual vs anterior).</summary>
+    public class ReporteEscritorioMarketplaceDto
+    {
+        public decimal VentasBrutas { get; set; }
+        public decimal VentasBrutasAnterior { get; set; }
+        public decimal Comision { get; set; }
+        public decimal ComisionAnterior { get; set; }
+        public int PedidosPagados { get; set; }
+        public int PedidosPagadosAnterior { get; set; }
+        public decimal TicketPromedio { get; set; }
+        public decimal IngresoSuscripciones { get; set; }
+        public decimal DescuentoCupones { get; set; }
+        public int TiendasConVentas { get; set; }
+        public int TiendasActivas { get; set; }
+        public int ClientesNuevos { get; set; }
+        public List<ReporteEscritorioTiendaDto> TopTiendas { get; set; } = new();
+    }
+
+    public class ReporteEscritorioTiendaDto
+    {
+        public int VendedorId { get; set; }
+        public string NombreTienda { get; set; } = null!;
+        public string? SlugTienda { get; set; }
+        public int Pedidos { get; set; }
+        public decimal Ventas { get; set; }
+        public decimal Comision { get; set; }
     }
 }

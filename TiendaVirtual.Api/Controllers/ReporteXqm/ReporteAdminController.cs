@@ -71,6 +71,14 @@ namespace TiendaVirtual.Api.Controllers.ReporteXqm
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
+        [HttpGet("admin/liquidacion-tiendas")]
+        public async Task<ActionResult<ResultadoOperacion<ReporteLiquidacionTiendasDto>>> LiquidacionTiendas(
+            [FromQuery] int anio = 0, [FromQuery] int mes = 0)
+        {
+            var r = await _servicio.LiquidacionTiendasAsync(anio, mes);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
         [HttpGet("admin/envios")]
         public async Task<ActionResult<ResultadoOperacion<ReporteEnviosPeriodoDto>>> Envios(
             [FromQuery] int anio = 0, [FromQuery] int mes = 0)

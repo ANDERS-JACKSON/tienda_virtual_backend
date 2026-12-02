@@ -505,10 +505,60 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
                 if (transaccion.Estado == TipoEstadoTransaccion.Completada)
                     return ResultadoOperacion<TransaccionDto>.SetExito(transaccion.ToDto());
 
+                // Cobro aprobado sobre una transacción ya cancelada/fallida (llegó tarde o hubo
+                // otro intento): no se activa nada y se devuelve el dinero. Antes se ignoraba
+                // y el vendedor quedaba cobrado sin plan.
+                if (resultado.Exitoso &&
+                    transaccion.Estado is TipoEstadoTransaccion.Cancelada or TipoEstadoTransaccion.Fallida &&
+                    !string.IsNullOrWhiteSpace(resultado.IdPagoExterno) &&
+                    !(transaccion.RespuestaProveedor ?? string.Empty).Contains("mismatch"))
+                {
+                    ResultadoReembolsoDto? reembolso = null;
+                    try
+                    {
+                        reembolso = await _proveedorFactory.ObtenerPorCodigo(transaccion.Proveedor)
+                            .ReembolsarAsync(resultado.IdPagoExterno);
+                    }
+                    catch (Exception refundEx)
+                    {
+                        _logger.LogError(refundEx, "Fallo al reembolsar pago tardío de plan. Pago={Pago}", resultado.IdPagoExterno);
+                    }
+
+                    var ok = reembolso?.Exitoso == true;
+                    _logger.LogCritical(
+                        "Pago de plan aprobado sobre transacción cerrada. TransaccionId={Id} Pago={Pago} Reembolsado={Ok}",
+                        transaccion.TransaccionId, resultado.IdPagoExterno, ok);
+                    transaccion.TransaccionProveedorId = resultado.IdPagoExterno;
+                    transaccion.Fecha = DateTime.UtcNow;
+                    transaccion.RespuestaProveedor = JsonSerializer.Serialize(new
+                    {
+                        alerta = ok ? "pago_tardio_reembolsado" : "pago_tardio_reembolso_pendiente",
+                        monto = resultado.MontoConfirmado,
+                        errorReembolso = reembolso?.MensajeError,
+                        crudo = resultado.RespuestaCruda,
+                    });
+                    // Si no se pudo reembolsar, el estado no cambia: el próximo aviso reintenta.
+                    if (ok) transaccion.Estado = TipoEstadoTransaccion.Reembolsada;
+                    await _context.SaveChangesAsync();
+                    await trx.CommitAsync();
+
+                    await _notificacionServicio.CrearAsync(
+                        transaccion.UsuarioId,
+                        TipoNotificacion.SuscripcionPagada,
+                        "Devolución de tu pago",
+                        ok
+                            ? "Recibimos un pago de plan que ya no correspondía (intento anterior o vencido) y lo devolvimos."
+                            : "Recibimos un pago de plan que ya no correspondía. Nuestro equipo lo devolverá en breve.");
+                    return ResultadoOperacion<TransaccionDto>.SetExito(transaccion.ToDto());
+                }
+
                 if (transaccion.Estado is not (TipoEstadoTransaccion.Pendiente or TipoEstadoTransaccion.Procesando))
                     return ResultadoOperacion<TransaccionDto>.SetError("Esta transacción ya no puede ser modificada.");
 
-                if (Math.Round(resultado.MontoConfirmado, 2) != Math.Round(transaccion.Monto, 2))
+                // Mercado Pago siempre informa la moneda: si viene y no es PEN, no se aplica.
+                var monedaOk = string.IsNullOrWhiteSpace(resultado.Moneda) ||
+                    string.Equals(resultado.Moneda, "PEN", StringComparison.OrdinalIgnoreCase);
+                if (!monedaOk || Math.Round(resultado.MontoConfirmado, 2) != Math.Round(transaccion.Monto, 2))
                 {
                     _logger.LogError(
                         "Webhook/confirmación con monto distinto (suscripción). TransaccionId={Id} Esperado={E} Recibido={R}",
@@ -779,7 +829,7 @@ namespace TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion
             {
                 var lista = await _context.Transacciones.AsNoTracking()
                     .Where(t => t.UsuarioId == usuarioId && t.Tipo == TipoTransaccion.PagoSuscripcion)
-                    .OrderByDescending(t => t.TransaccionId)
+                    .OrderByDescending(t => t.Fecha)
                     .ToListAsync();
                 return ResultadoOperacion<List<TransaccionDto>>.SetExito(lista.Select(t => t.ToDto()).ToList());
             }

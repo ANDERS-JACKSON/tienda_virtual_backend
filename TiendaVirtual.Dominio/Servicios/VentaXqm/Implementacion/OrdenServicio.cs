@@ -25,9 +25,8 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
     /// </summary>
     public partial class OrdenServicio : IOrdenServicio
     {
-        // Porcentaje fijo de comisión por ahora; cuando exista catálogo de planes
-        // por vendedor, se reemplaza por la lectura del plan vigente.
-        private const decimal COMISION_PORCENTAJE = 10m;
+        // Respaldo si no hay plan vigente ni comisión por defecto configurada.
+        private const decimal COMISION_RESPALDO = 10m;
 
         protected readonly TiendaVirtualDbContext _context;
         private readonly ILogger<OrdenServicio> _logger;
@@ -179,16 +178,27 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 // 5. Validar productos / vendedores / plan / stock
                 var now = DateTime.UtcNow;
                 var vendedorIdsOrden = items.Select(i => i.Variante.Producto.VendedorId).Distinct().ToList();
-                var tiendasConPlan = await _context.Suscripciones.AsNoTracking()
+                var suscripcionesVigentes = await _context.Suscripciones.AsNoTracking()
                     .Where(s => vendedorIdsOrden.Contains(s.VendedorId) &&
                                 ((s.Estado == TipoEstadoSuscripcion.EnPrueba &&
                                   s.PruebaTerminaEn.HasValue &&
                                   s.PruebaTerminaEn > now) ||
                                  (s.Estado == TipoEstadoSuscripcion.Activa &&
                                   (!s.PeriodoFin.HasValue || s.PeriodoFin > now))))
-                    .Select(s => s.VendedorId)
-                    .Distinct()
+                    .Select(s => new { s.VendedorId, s.SuscripcionId, s.Plan.TasaComision })
                     .ToListAsync();
+                var tiendasConPlan = suscripcionesVigentes.Select(s => s.VendedorId).Distinct().ToList();
+
+                // Comisión de la plataforma: la del plan vigente de cada tienda
+                // (si tuviera dos, la más reciente); si no, la por defecto del sistema.
+                var comisionPorDefecto = await _context.Configuracion.AsNoTracking()
+                    .Select(c => (decimal?)c.ComisionPorDefecto)
+                    .FirstOrDefaultAsync() ?? COMISION_RESPALDO;
+                var tasaPorVendedor = suscripcionesVigentes
+                    .GroupBy(s => s.VendedorId)
+                    .ToDictionary(
+                        g => g.Key,
+                        g => Math.Clamp(g.OrderByDescending(s => s.SuscripcionId).First().TasaComision, 0m, 100m));
 
                 foreach (var i in items)
                 {
@@ -202,6 +212,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     if (p.Vendedor.Estado != TipoEstadoVendedor.Activo)
                         return ResultadoOperacion<OrdenDto>.SetError(
                             $"La tienda '{p.Vendedor.NombreTienda}' ya no está activa.");
+
+                    // Una tienda no puede comprarse a sí misma (inflaría ventas y reseñas).
+                    if (p.Vendedor.UsuarioId == usuarioId)
+                        return ResultadoOperacion<OrdenDto>.SetError(
+                            $"'{p.Nombre}' es de tu propia tienda; quítalo del carrito para continuar.");
 
                     if (!tiendasConPlan.Contains(p.VendedorId))
                         return ResultadoOperacion<OrdenDto>.SetError(
@@ -412,8 +427,10 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         }
                     }
 
-                    var comision = Math.Round(subtotalSuborden * COMISION_PORCENTAJE / 100m, 2);
+                    var tasa = tasaPorVendedor.TryGetValue(grupo.Key, out var t) ? t : comisionPorDefecto;
+                    var comision = Math.Round(subtotalSuborden * tasa / 100m, 2);
                     suborden.Subtotal = subtotalSuborden;
+                    suborden.TasaComision = tasa;
                     suborden.MontoComision = comision;
                     suborden.MontoVendedor = subtotalSuborden - comision;
 
@@ -443,14 +460,21 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                             && o.OrdenId != orden.OrdenId);
                         var errorUsuario = CuponPedidoUtil.ValidarLimitePorUsuario(cupon, usosCliente);
 
-                        if (errorDisp == null && errorMin == null && errorUsuario == null)
+                        // El cliente vio el total con el cupón: si ya no aplica, NO se
+                        // cobra un monto mayor en silencio. Se aborta y se le avisa.
+                        var errorCupon = errorDisp ?? errorMin ?? errorUsuario;
+                        if (errorCupon != null)
                         {
-                            descuentoCupon = CuponPedidoUtil.CalcularDescuento(cupon, subtotalOrden);
-                            orden.CuponPedidoId = cupon.CuponPedidoId;
-                            orden.CodigoCupon = cupon.Codigo;
-                            orden.DescuentoCupon = descuentoCupon;
-                            cupon.UsosRealizados += 1;
+                            await trx.RollbackAsync();
+                            return ResultadoOperacion<OrdenDto>.SetError(
+                                $"El cupón {cupon.Codigo} ya no se puede aplicar: {errorCupon} Quítalo del carrito para continuar.");
                         }
+
+                        descuentoCupon = CuponPedidoUtil.CalcularDescuento(cupon, subtotalOrden);
+                        orden.CuponPedidoId = cupon.CuponPedidoId;
+                        orden.CodigoCupon = cupon.Codigo;
+                        orden.DescuentoCupon = descuentoCupon;
+                        cupon.UsosRealizados += 1;
                     }
                 }
 
@@ -459,6 +483,19 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 orden.DescuentoCupon = descuentoCupon;
                 orden.TotalDescuento = Math.Round(descuentoOrden + descuentoCupon, 2);
                 orden.Total = Math.Round(Math.Max(0m, subtotalOrden - descuentoCupon), 2);
+                if (orden.Total <= 0m)
+                {
+                    // La pasarela no procesa cobros de S/ 0: se avisa en vez de fallar al pagar.
+                    await trx.RollbackAsync();
+                    return ResultadoOperacion<OrdenDto>.SetError(
+                        "El total a pagar no puede ser S/ 0.00. Revisa el cupón aplicado.");
+                }
+
+                HistorialPedido.RegistrarOrden(
+                    _context, orden, TipoEstadoOrden.PendientePago, "Pedido creado",
+                    $"{subordenesCreadas.Count} {(subordenesCreadas.Count == 1 ? "tienda" : "tiendas")} · Total S/ {orden.Total:N2}" +
+                    (orden.CodigoCupon != null ? $" · Cupón {orden.CodigoCupon}" : string.Empty),
+                    ActoresHistorial.Cliente, usuarioId);
 
                 // 10. Vaciar carrito (salvo cobro atómico: se vacía solo tras pago OK/pendiente).
                 if (!diferirFinalizacionCarrito)
@@ -574,6 +611,12 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     t.Estado = TipoEstadoTransaccion.Cancelada;
 
                 orden.Estado = TipoEstadoOrden.Cancelada;
+                orden.MotivoCancelacion ??= "El pago no se completó; se liberó el stock reservado.";
+                HistorialPedido.RegistrarOrden(
+                    _context, orden, TipoEstadoOrden.Cancelada, "Pedido cancelado",
+                    "El pago no se completó. Se liberó el stock reservado" +
+                    (orden.CuponPedidoId != null ? " y el uso del cupón." : "."),
+                    ActoresHistorial.Sistema);
 
                 await _context.SaveChangesAsync();
                 await trx.CommitAsync();
@@ -633,15 +676,25 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         }
 
         public async Task<ResultadoOperacion<PaginacionRespuestaDto<OrdenListadoDto>>> ListarMisOrdenesAsync(
-            Guid usuarioId, int pagina, int tamanioPagina)
+            Guid usuarioId, int pagina, int tamanioPagina, string? grupo = null, string? busqueda = null)
         {
             try
             {
                 pagina = Math.Max(1, pagina);
                 tamanioPagina = Math.Clamp(tamanioPagina, 1, 50);
 
-                var baseQuery = _context.Ordenes.AsNoTracking()
-                    .Where(o => o.ClienteId == usuarioId);
+                var baseQuery = FiltrarGrupoCliente(
+                    _context.Ordenes.AsNoTracking().Where(o => o.ClienteId == usuarioId), grupo);
+
+                var texto = busqueda?.Trim();
+                if (!string.IsNullOrEmpty(texto))
+                {
+                    if (texto.Length > 60) texto = texto[..60];
+                    var patron = "%" + texto.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+                    baseQuery = baseQuery.Where(o =>
+                        EF.Functions.ILike(o.NumeroOrden, patron)
+                        || o.Subordenes.Any(s => s.Items.Any(i => EF.Functions.ILike(i.NombreProducto, patron))));
+                }
 
                 var total = await baseQuery.CountAsync();
 
@@ -691,7 +744,58 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
         }
 
-        public async Task<ResultadoOperacion<OrdenDto>> ObtenerMiOrdenAsync(Guid usuarioId, Guid ordenId)
+        /// <summary>Grupos visibles para el cliente en "Mis compras".</summary>
+        private static IQueryable<Orden> FiltrarGrupoCliente(IQueryable<Orden> q, string? grupo) => grupo switch
+        {
+            "por_pagar" => q.Where(o => o.Estado == TipoEstadoOrden.PendientePago),
+            "en_curso" => q.Where(o => o.Estado == TipoEstadoOrden.Pagada
+                                    || o.Estado == TipoEstadoOrden.EnPreparacion
+                                    || o.Estado == TipoEstadoOrden.EnCamino
+                                    || o.Estado == TipoEstadoOrden.Disputada),
+            "entregadas" => q.Where(o => o.Estado == TipoEstadoOrden.Entregada),
+            "canceladas" => q.Where(o => o.Estado == TipoEstadoOrden.Cancelada),
+            _ => q,
+        };
+
+        public async Task<ResultadoOperacion<Dictionary<string, int>>> ResumenMisOrdenesAsync(Guid usuarioId)
+        {
+            try
+            {
+                var porEstado = await _context.Ordenes.AsNoTracking()
+                    .Where(o => o.ClienteId == usuarioId)
+                    .GroupBy(o => o.Estado)
+                    .Select(g => new { Estado = g.Key, Total = g.Count() })
+                    .ToListAsync();
+
+                int Contar(params TipoEstadoOrden[] estados) =>
+                    porEstado.Where(x => estados.Contains(x.Estado)).Sum(x => x.Total);
+
+                return ResultadoOperacion<Dictionary<string, int>>.SetExito(new Dictionary<string, int>
+                {
+                    ["todas"] = porEstado.Sum(x => x.Total),
+                    ["por_pagar"] = Contar(TipoEstadoOrden.PendientePago),
+                    ["en_curso"] = Contar(TipoEstadoOrden.Pagada, TipoEstadoOrden.EnPreparacion,
+                                          TipoEstadoOrden.EnCamino, TipoEstadoOrden.Disputada),
+                    ["entregadas"] = Contar(TipoEstadoOrden.Entregada),
+                    ["canceladas"] = Contar(TipoEstadoOrden.Cancelada),
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error en OrdenServicio.ResumenMisOrdenesAsync");
+                return ResultadoOperacion<Dictionary<string, int>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
+        }
+
+        public Task<ResultadoOperacion<OrdenDto>> ObtenerMiOrdenAsync(Guid usuarioId, Guid ordenId)
+            => ObtenerDetalleInternoAsync(ordenId, usuarioId, vistaAdmin: false);
+
+        /// <summary>
+        /// Detalle del pedido. La vista cliente NO expone comisiones ni montos de
+        /// liquidación de las tiendas; la vista admin sí, más los datos del cliente.
+        /// </summary>
+        private async Task<ResultadoOperacion<OrdenDto>> ObtenerDetalleInternoAsync(
+            Guid ordenId, Guid? clienteId, bool vistaAdmin)
         {
             try
             {
@@ -702,7 +806,21 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     .Include(o => o.Subordenes).ThenInclude(s => s.Items)
                         .ThenInclude(it => it.Variante!).ThenInclude(v => v.Producto)
                     .Include(o => o.Subordenes).ThenInclude(s => s.Envios)
-                    .FirstOrDefaultAsync(o => o.OrdenId == ordenId && o.ClienteId == usuarioId);
+                    .Include(o => o.Historial)
+                    .FirstOrDefaultAsync(o => o.OrdenId == ordenId
+                        && (clienteId == null || o.ClienteId == clienteId));
+
+                // Datos del comprador: solo para la vista admin (consulta aparte).
+                var datosCliente = vistaAdmin && orden != null
+                    ? await _context.Usuarios.AsNoTracking()
+                        .Where(u => u.UsuarioId == orden.ClienteId)
+                        .Select(u => new
+                        {
+                            Nombre = (u.Persona.Nombres + " " + (u.Persona.ApellidoPaterno ?? "") + " " + (u.Persona.ApellidoMaterno ?? "")).Trim(),
+                            u.Persona.NumeroDocumento,
+                        })
+                        .FirstOrDefaultAsync()
+                    : null;
 
                 if (orden == null)
                     return ResultadoOperacion<OrdenDto>.SetError("Orden no encontrada.");
@@ -736,8 +854,13 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     Estado = new EnumeracionDto((int)orden.Estado, orden.Estado.GetDescription()),
                     Fecha = orden.Fecha,
                     Notas = orden.Notas,
+                    MotivoCancelacion = orden.MotivoCancelacion,
+                    ModalidadEntrega = orden.ModalidadEntrega,
+                    NombreCliente = datosCliente?.Nombre,
+                    DocumentoCliente = datosCliente?.NumeroDocumento,
+                    Historial = MapearHistorial(orden),
                     Subordenes = orden.Subordenes
-                        .OrderBy(s => s.SubordenId)
+                        .OrderBy(s => s.NumeroSuborden)
                         .Select(s => new SubordenDto
                         {
                             SubordenId = s.SubordenId,
@@ -749,8 +872,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                             MetodoEnvio = s.MetodoEnvio?.Nombre,
                             Subtotal = s.Subtotal,
                             MontoEnvio = s.MontoEnvio,
-                            MontoComision = s.MontoComision,
-                            MontoVendedor = s.MontoVendedor,
+                            MontoComision = vistaAdmin ? s.MontoComision : 0m,
+                            MontoVendedor = vistaAdmin ? s.MontoVendedor : 0m,
+                            TasaComision = vistaAdmin ? s.TasaComision : null,
                             Estado = new EnumeracionDto((int)s.Estado, s.Estado.GetDescription()),
                             FechaEnvio = s.FechaEnvio,
                             FechaEntrega = s.FechaEntrega,
@@ -787,9 +911,29 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error en OrdenServicio.ObtenerMiOrdenAsync");
+                _logger.LogError(ex, "Error en OrdenServicio.ObtenerDetalleInternoAsync");
                 return ResultadoOperacion<OrdenDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
             }
+        }
+
+        internal static List<OrdenHistorialDto> MapearHistorial(Orden orden, Guid? soloSubordenId = null)
+        {
+            var numeros = orden.Subordenes.ToDictionary(s => s.SubordenId, s => s.NumeroSuborden);
+            return orden.Historial
+                // El vendedor solo ve los hitos generales del pedido y los de su tienda.
+                .Where(h => soloSubordenId == null || h.SubordenId == null || h.SubordenId == soloSubordenId)
+                .OrderBy(h => h.Fecha).ThenBy(h => h.OrdenHistorialId)
+                .Select(h => new OrdenHistorialDto
+                {
+                    Fecha = h.Fecha,
+                    Estado = h.Estado,
+                    Titulo = h.Titulo,
+                    Detalle = h.Detalle,
+                    Actor = h.Actor,
+                    SubordenId = h.SubordenId,
+                    NumeroSuborden = h.SubordenId != null && numeros.TryGetValue(h.SubordenId.Value, out var n) ? n : null,
+                })
+                .ToList();
         }
 
         // ─────────────────────────────────────────────────────
@@ -884,6 +1028,18 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 suborden.Estado = TipoEstadoSuborden.EnCamino;
                 suborden.FechaEnvio = DateTime.UtcNow;
 
+                var detalleEnvio = string.Join(" · ", new[]
+                {
+                    $"{suborden.Vendedor.NombreTienda} ({suborden.NumeroSuborden})",
+                    transportista,
+                    string.IsNullOrWhiteSpace(envio.NumeroSeguimiento) ? null : $"Seguimiento {envio.NumeroSeguimiento}",
+                }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                HistorialPedido.RegistrarSuborden(
+                    _context, suborden, TipoEstadoSuborden.EnCamino, "Pedido enviado",
+                    detalleEnvio, ActoresHistorial.Vendedor, vendedorUsuarioId);
+                await _context.Entry(suborden.Orden).Collection(o => o.Subordenes).LoadAsync();
+                HistorialPedido.RecalcularEstadoOrden(_context, suborden.Orden);
+
                 await _context.SaveChangesAsync();
 
                 var nombreCliente = suborden.Orden.Cliente.Persona != null
@@ -968,6 +1124,14 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 suborden.Estado = TipoEstadoSuborden.EnCamino;
                 suborden.FechaEnvio = DateTime.UtcNow;
+
+                HistorialPedido.RegistrarSuborden(
+                    _context, suborden, TipoEstadoSuborden.EnCamino, "Listo para recoger",
+                    $"{suborden.Vendedor.NombreTienda} ({suborden.NumeroSuborden})" +
+                    (string.IsNullOrWhiteSpace(detalles) ? string.Empty : $" · {detalles}"),
+                    ActoresHistorial.Vendedor, vendedorUsuarioId);
+                await _context.Entry(suborden.Orden).Collection(o => o.Subordenes).LoadAsync();
+                HistorialPedido.RecalcularEstadoOrden(_context, suborden.Orden);
 
                 await _context.SaveChangesAsync();
 
@@ -1054,6 +1218,13 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 suborden.Estado = nuevoEstado;
                 suborden.FechaEntrega = DateTime.UtcNow;
 
+                HistorialPedido.RegistrarSuborden(
+                    _context, suborden, TipoEstadoSuborden.Entregada, "Pedido entregado",
+                    $"{suborden.Vendedor?.NombreTienda} ({suborden.NumeroSuborden})",
+                    ActoresHistorial.Vendedor, vendedorUsuarioId);
+                await _context.Entry(suborden.Orden).Collection(o => o.Subordenes).LoadAsync();
+                HistorialPedido.RecalcularEstadoOrden(_context, suborden.Orden);
+
                 if (estadoAnterior != TipoEstadoSuborden.Entregada)
                 {
                     await _context.Vendedores
@@ -1104,7 +1275,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             if (!dto.RetiraOtraPersona)
             {
                 var nombre = (nombreCuenta ?? string.Empty).Trim();
-                var documento = new string((documentoCuenta ?? string.Empty).Where(char.IsDigit).ToArray());
+                var documento = new string((documentoCuenta ?? string.Empty).Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant();
                 if (nombre.Length < 3)
                     return ("", "", null, "Tu cuenta no tiene un nombre para el retiro.");
                 return (nombre, documento, telefonoCuenta, null);

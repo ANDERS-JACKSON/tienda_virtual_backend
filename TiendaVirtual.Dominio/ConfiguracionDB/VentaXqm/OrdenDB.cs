@@ -97,6 +97,10 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VentaXqm
                 .HasColumnName("notas")
                 .HasMaxLength(1000);
 
+            builder.Property(e => e.MotivoCancelacion)
+                .HasColumnName("motivo_cancelacion")
+                .HasMaxLength(500);
+
             builder.Property(e => e.Estado)
                 .HasConversion<short>()
                 .HasColumnType("int2")

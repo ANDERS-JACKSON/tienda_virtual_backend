@@ -59,5 +59,18 @@ namespace TiendaVirtual.Dominio.Modelo.SoporteXqm
         public DateTime Fecha { get; set; }
         public DateTime FechaLimiteRespuesta { get; set; }
         public DateTime? ConstanciaEnviadaEn { get; set; }
+
+        // Respuesta del proveedor (plazo legal: 15 días hábiles).
+        public string? Respuesta { get; set; }
+        public DateTime? FechaRespuesta { get; set; }
+        public Guid? RespondidoPor { get; set; }
+        public DateTime? RespuestaEnviadaEn { get; set; }
+
+        // Vínculos (multitienda): pedido y tienda involucrada, si se identificó.
+        public Guid? OrdenId { get; set; }
+        public int? VendedorId { get; set; }
+
+        [MaxLength(45)]
+        public string? DireccionIp { get; set; }
     }
 }

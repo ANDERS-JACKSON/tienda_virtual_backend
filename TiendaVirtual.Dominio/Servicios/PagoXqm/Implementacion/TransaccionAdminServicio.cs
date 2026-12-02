@@ -37,18 +37,43 @@ namespace TiendaVirtual.Dominio.Servicios.PagoXqm.Implementacion
                     query = query.Where(t => t.Fecha < fechaHasta.Value.Date.AddDays(1));
 
                 var total = await query.CountAsync();
-                var items = await query.OrderByDescending(t => t.TransaccionId)
+                // Orden cronológico real (antes se ordenaba por el UUID, que es aleatorio).
+                var filas = await query
+                    .OrderByDescending(t => t.Fecha)
+                    .ThenByDescending(t => t.TransaccionId)
                     .Skip((pagina - 1) * tamanioPagina).Take(tamanioPagina)
-                    .Select(t => new TransaccionAdminListadoDto
+                    .Select(t => new
                     {
-                        TransaccionId = t.TransaccionId,
-                        TransaccionProveedorId = t.TransaccionProveedorId,
-                        Tipo = new EnumeracionDto((int)t.Tipo, t.Tipo.GetDescription()),
-                        Monto = t.Monto,
-                        Estado = new EnumeracionDto((int)t.Estado, t.Estado.GetDescription()),
-                        MetodoPago = t.MetodoPago,
-                        Fecha = t.Fecha
+                        t.TransaccionId,
+                        t.TransaccionProveedorId,
+                        t.Tipo,
+                        t.Monto,
+                        t.Estado,
+                        t.MetodoPago,
+                        t.Fecha,
+                        t.Proveedor,
+                        t.OrdenId,
+                        NumeroOrden = t.Orden != null ? t.Orden.NumeroOrden : null,
+                        Correo = t.Usuario.Correo,
+                        Nombres = t.Usuario.Persona.Nombres,
+                        Apellido = t.Usuario.Persona.ApellidoPaterno,
                     }).ToListAsync();
+
+                var items = filas.Select(t => new TransaccionAdminListadoDto
+                {
+                    TransaccionId = t.TransaccionId,
+                    TransaccionProveedorId = t.TransaccionProveedorId,
+                    Tipo = new EnumeracionDto((int)t.Tipo, t.Tipo.GetDescription()),
+                    Monto = t.Monto,
+                    Estado = new EnumeracionDto((int)t.Estado, t.Estado.GetDescription()),
+                    MetodoPago = t.MetodoPago,
+                    Fecha = t.Fecha,
+                    Proveedor = t.Proveedor,
+                    OrdenId = t.OrdenId,
+                    NumeroOrden = t.NumeroOrden,
+                    CorreoCliente = t.Correo,
+                    NombreCliente = $"{t.Nombres} {t.Apellido}".Trim(),
+                }).ToList();
 
                 return ResultadoOperacion<PaginacionRespuestaDto<TransaccionAdminListadoDto>>.SetExito(
                     new PaginacionRespuestaDto<TransaccionAdminListadoDto>
@@ -167,8 +192,25 @@ namespace TiendaVirtual.Dominio.Servicios.PagoXqm.Implementacion
                 var t = await _context.Transacciones.FindAsync(transaccionId);
                 if (t == null) return ResultadoOperacion<bool>.SetError("Transacción no encontrada.");
 
+                // Un cobro de la pasarela lo decide la pasarela (webhook/reconciliación):
+                // a mano solo se cierran reembolsos manuales pendientes.
+                if (t.Tipo != TipoTransaccion.Reembolso)
+                    return ResultadoOperacion<bool>.SetError(
+                        "Los pagos de la pasarela no se marcan a mano: su estado lo confirma Mercado Pago. Solo puedes cerrar reembolsos manuales.");
+                if (t.Estado is not (TipoEstadoTransaccion.Pendiente or TipoEstadoTransaccion.Procesando))
+                    return ResultadoOperacion<bool>.SetError("Solo se pueden marcar como fallidas transacciones pendientes.");
+
+                var motivo = dto.Motivo.Trim();
+                if (motivo.Length > 300) motivo = motivo[..300];
                 t.Estado = TipoEstadoTransaccion.Fallida;
-                t.RespuestaProveedor = (t.RespuestaProveedor ?? "{}") + $" | Fallida admin: {dto.Motivo.Trim()}";
+                // jsonb: se guarda JSON válido (antes se concatenaba texto y fallaba).
+                t.RespuestaProveedor = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    cierreManual = "fallida",
+                    motivo,
+                    fecha = DateTime.UtcNow,
+                    previo = t.RespuestaProveedor,
+                });
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
             }

@@ -13,7 +13,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm
     {
         // Listado y detalle (vendedor)
         Task<ResultadoOperacion<PaginacionRespuestaDto<ProductoDto>>> ListarMisProductosAsync(
-            Guid usuarioId, int pagina, int tamanioPagina, int? estado = null);
+            Guid usuarioId, int pagina, int tamanioPagina, int? estado = null, string? busqueda = null);
         Task<ResultadoOperacion<ProductoDto>> ObtenerMiProductoAsync(Guid usuarioId, int productoId);
 
         // CRUD del producto

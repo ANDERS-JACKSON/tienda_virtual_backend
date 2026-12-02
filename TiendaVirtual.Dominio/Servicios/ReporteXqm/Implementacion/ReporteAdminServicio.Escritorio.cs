@@ -67,6 +67,8 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                     .ToListAsync();
 
                 var atencion = await ArmarAtencionAsync();
+                var marketplace = await ArmarMarketplaceAsync(
+                    actual.Desde, actual.HastaExclusivo, anterior.Desde, anterior.HastaExclusivo);
 
                 return ResultadoOperacion<ReporteEscritorioDto>.SetExito(new ReporteEscritorioDto
                 {
@@ -97,7 +99,8 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                         Estado = new EnumeracionDto((int)o.Estado, o.Estado.GetDescription()),
                         FechaCreacion = o.Fecha
                     }).ToList(),
-                    Atencion = atencion
+                    Atencion = atencion,
+                    Marketplace = marketplace
                 });
             }
             catch (Exception ex)
@@ -107,18 +110,104 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
             }
         }
 
+        /// <summary>
+        /// Indicadores propios de la multitienda: lo que vende la plataforma (GMV),
+        /// lo que gana (comisión + suscripciones), lo que invierte (cupones) y qué
+        /// tiendas mueven las ventas.
+        /// </summary>
+        private async Task<ReporteEscritorioMarketplaceDto> ArmarMarketplaceAsync(
+            DateTime desde, DateTime hasta, DateTime desdeAnt, DateTime hastaAnt)
+        {
+            IQueryable<Modelo.VentaXqm.Orden> Pagadas(DateTime d, DateTime h) =>
+                _context.Ordenes.AsNoTracking()
+                    .Where(o => o.Fecha >= d && o.Fecha < h && EstadosOrdenPagada.Contains(o.Estado));
+
+            var act = await Pagadas(desde, hasta)
+                .GroupBy(_ => 1)
+                .Select(g => new { Total = g.Sum(o => o.Total), Pedidos = g.Count(), Cupones = g.Sum(o => o.DescuentoCupon) })
+                .FirstOrDefaultAsync();
+            var ant = await Pagadas(desdeAnt, hastaAnt)
+                .GroupBy(_ => 1)
+                .Select(g => new { Total = g.Sum(o => o.Total), Pedidos = g.Count() })
+                .FirstOrDefaultAsync();
+
+            IQueryable<Modelo.VentaXqm.Suborden> SubsVendidas(DateTime d, DateTime h) =>
+                _context.Subordenes.AsNoTracking()
+                    .Where(s => s.Estado != TipoEstadoSuborden.Cancelada
+                        && s.Orden.Fecha >= d && s.Orden.Fecha < h
+                        && EstadosOrdenPagada.Contains(s.Orden.Estado));
+
+            var comision = await SubsVendidas(desde, hasta).SumAsync(s => (decimal?)s.MontoComision) ?? 0m;
+            var comisionAnt = await SubsVendidas(desdeAnt, hastaAnt).SumAsync(s => (decimal?)s.MontoComision) ?? 0m;
+
+            var top = await SubsVendidas(desde, hasta)
+                .GroupBy(s => new { s.VendedorId, s.Vendedor.NombreTienda, s.Vendedor.SlugTienda })
+                .Select(g => new ReporteEscritorioTiendaDto
+                {
+                    VendedorId = g.Key.VendedorId,
+                    NombreTienda = g.Key.NombreTienda,
+                    SlugTienda = g.Key.SlugTienda,
+                    Pedidos = g.Count(),
+                    Ventas = g.Sum(s => s.Subtotal),
+                    Comision = g.Sum(s => s.MontoComision),
+                })
+                .OrderByDescending(t => t.Ventas)
+                .Take(5)
+                .ToListAsync();
+
+            var tiendasConVentas = await SubsVendidas(desde, hasta).Select(s => s.VendedorId).Distinct().CountAsync();
+            var tiendasActivas = await _context.Vendedores.AsNoTracking()
+                .CountAsync(v => v.Estado == TipoEstadoVendedor.Activo);
+
+            var suscripciones = await _context.Transacciones.AsNoTracking()
+                .Where(t => t.Tipo == TipoTransaccion.PagoSuscripcion && t.Estado == TipoEstadoTransaccion.Completada
+                    && t.Fecha >= desde && t.Fecha < hasta)
+                .SumAsync(t => (decimal?)t.Monto) ?? 0m;
+
+            var clientesNuevos = await _context.Usuarios.AsNoTracking()
+                .CountAsync(u => u.FechaAlta >= desde && u.FechaAlta < hasta
+                    && u.UsuarioRoles.Any(r => r.RolId == (short)TipoRol.Cliente));
+
+            var pedidos = act?.Pedidos ?? 0;
+            return new ReporteEscritorioMarketplaceDto
+            {
+                VentasBrutas = act?.Total ?? 0m,
+                VentasBrutasAnterior = ant?.Total ?? 0m,
+                Comision = comision,
+                ComisionAnterior = comisionAnt,
+                PedidosPagados = pedidos,
+                PedidosPagadosAnterior = ant?.Pedidos ?? 0,
+                TicketPromedio = pedidos > 0 ? Math.Round((act?.Total ?? 0m) / pedidos, 2) : 0m,
+                IngresoSuscripciones = suscripciones,
+                DescuentoCupones = act?.Cupones ?? 0m,
+                TiendasConVentas = tiendasConVentas,
+                TiendasActivas = tiendasActivas,
+                ClientesNuevos = clientesNuevos,
+                TopTiendas = top,
+            };
+        }
+
         private async Task<List<ReporteEscritorioAtencionDto>> ArmarAtencionAsync()
         {
+            var ahoraUtc = DateTime.UtcNow;
+            var reclamosPendientes = await _context.LibrosReclamacion.AsNoTracking()
+                .CountAsync(r => r.Estado == "pendiente");
+            var reclamosVencidos = await _context.LibrosReclamacion.AsNoTracking()
+                .CountAsync(r => r.Estado == "pendiente" && r.FechaLimiteRespuesta < ahoraUtc);
+            var disputas = await _context.Ordenes.AsNoTracking()
+                .CountAsync(o => o.Estado == TipoEstadoOrden.Disputada);
+            var reembolsos = await _context.Transacciones.AsNoTracking()
+                .CountAsync(t => t.Tipo == TipoTransaccion.Reembolso && t.Estado == TipoEstadoTransaccion.Pendiente);
             var pendientePago = await _context.Ordenes.AsNoTracking()
                 .CountAsync(o => o.Estado == TipoEstadoOrden.PendientePago);
             var porPreparar = await _context.Ordenes.AsNoTracking()
                 .CountAsync(o => o.Estado == TipoEstadoOrden.Pagada);
             var porEnviar = await _context.Ordenes.AsNoTracking()
-                .CountAsync(o => o.Estado == TipoEstadoOrden.EnPreparacion);
+                .CountAsync(o => o.Subordenes.Any(s => s.Estado == TipoEstadoSuborden.EnPreparacion));
             var stockBajo = await _context.Stocks.AsNoTracking()
                 .CountAsync(s => s.Variante.Activa
                     && s.Variante.Producto.Estado == TipoEstadoProducto.Activo
-                    && (s.CantidadDisponible - s.CantidadReservada) <= s.UmbralStockBajo);
+                    && s.CantidadDisponible <= s.UmbralStockBajo);
             var mensajes = await _context.MensajesContacto.AsNoTracking()
                 .CountAsync(m => m.Estado == TipoEstadoContacto.Nuevo);
             var verificaciones = await _context.SolicitudesVerificacion.AsNoTracking()
@@ -126,6 +215,11 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
 
             return
             [
+                Item("reclamos", "Reclamos por responder",
+                    reclamosVencidos > 0 ? $"{reclamosVencidos} fuera del plazo legal" : "Libro de Reclamaciones",
+                    reclamosPendientes, reclamosVencidos > 0 ? "rosa" : "ambar"),
+                Item("disputas", "Pedidos en disputa", "Reembolso o contracargo reportado", disputas, "rosa"),
+                Item("reembolsos", "Reembolsos pendientes", "Por devolver a clientes", reembolsos, "violeta"),
                 Item("verificaciones", "Verificaciones", "Tiendas por revisar", verificaciones, "ambar"),
                 Item("pendiente_pago", "Pendiente de pago", "Pedidos sin confirmar", pendientePago, "ambar"),
                 Item("por_preparar", "Por preparar", "Pagados, falta alistarlos", porPreparar, "azul"),
