@@ -41,10 +41,6 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VendedorXqm
                 .HasColumnName("logo_url")
                 .HasMaxLength(500);
 
-            builder.Property(e => e.BannerUrl)
-                .HasColumnName("banner_url")
-                .HasMaxLength(500);
-
             builder.Property(e => e.Estado)
                 .HasConversion<short>()
                 .HasColumnType("int2")
@@ -63,11 +59,11 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VendedorXqm
 
             builder.Property(e => e.NumeroYape)
                 .HasColumnName("numero_yape")
-                .HasMaxLength(20);
+                .HasMaxLength(9);
 
             builder.Property(e => e.NumeroWhatsapp)
                 .HasColumnName("numero_whatsapp")
-                .HasMaxLength(20);
+                .HasMaxLength(9);
 
             builder.Property(e => e.DistritoId)
                 .HasColumnName("distrito_id")
@@ -84,6 +80,14 @@ namespace TiendaVirtual.Dominio.ConfiguracionDB.VendedorXqm
             builder.Property(e => e.UbicacionDistrito)
                 .HasColumnName("ubicacion_distrito")
                 .HasMaxLength(100);
+
+            builder.Property(e => e.Direccion)
+                .HasColumnName("direccion")
+                .HasMaxLength(200);
+
+            builder.Property(e => e.ReferenciaDireccion)
+                .HasColumnName("referencia_direccion")
+                .HasMaxLength(150);
 
             builder.Property(e => e.VendePatrones)
                 .HasColumnName("vende_patrones");

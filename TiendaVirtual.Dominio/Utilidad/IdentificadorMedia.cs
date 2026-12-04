@@ -54,6 +54,40 @@ namespace TiendaVirtual.Dominio.Utilidad
             return PublicIdValido.IsMatch(v);
         }
 
+        /// <summary>
+        /// Archivo de un patrón digital: un PDF subido a la plataforma (ruta interna) o un
+        /// enlace externo https (Google Drive, Dropbox, etc.). Sin credenciales en la URL ni
+        /// direcciones locales.
+        /// </summary>
+        public static bool EsArchivoPatronValido(string? valor)
+        {
+            if (EsValido(valor)) return true;
+            if (string.IsNullOrWhiteSpace(valor)) return false;
+
+            var v = valor.Trim();
+            if (v.Length > LongitudMaxima || v.IndexOfAny([' ', '<', '>', '"', '\'', '\n', '\r', '\t']) >= 0)
+                return false;
+            if (!Uri.TryCreate(v, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                return false;
+            if (!string.IsNullOrEmpty(uri.UserInfo) || !uri.IsDefaultPort)
+                return false;
+
+            var host = uri.Host;
+            if (uri.HostNameType != UriHostNameType.Dns || !host.Contains('.', StringComparison.Ordinal))
+                return false;
+            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
+                return false;
+            return true;
+        }
+
+        public static bool EsArchivoPatronValidoOVacio(string? valor) =>
+            string.IsNullOrWhiteSpace(valor) || EsArchivoPatronValido(valor);
+
+        public const string MensajeErrorPatron =
+            "El archivo del patrón debe ser un PDF subido o un enlace https válido (por ejemplo, de Google Drive).";
+
         public static bool EsValidoOVacio(string? valor) =>
             string.IsNullOrWhiteSpace(valor) || EsValido(valor);
 
@@ -90,7 +124,7 @@ namespace TiendaVirtual.Dominio.Utilidad
         /// </summary>
         public static string? UrlEntregaArchivo(string? identificador, string? basePublica)
         {
-            if (string.IsNullOrWhiteSpace(identificador) || !EsValido(identificador))
+            if (string.IsNullOrWhiteSpace(identificador) || !EsArchivoPatronValido(identificador))
                 return null;
 
             var v = identificador.Trim().TrimStart('/');

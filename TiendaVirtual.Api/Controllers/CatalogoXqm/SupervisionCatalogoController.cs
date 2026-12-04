@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using TiendaVirtual.Dominio.Servicios.CatalogoXqm;
 using TiendaVirtual.Intercambio;
 using TiendaVirtual.Intercambio.Dto.CatalogoXqm;
+using TiendaVirtual.Intercambio.Dto.Sistema;
+using TiendaVirtual.Intercambio.Dto.VendedorXqm;
 
 namespace TiendaVirtual.Api.Controllers.CatalogoXqm
 {
@@ -16,9 +18,13 @@ namespace TiendaVirtual.Api.Controllers.CatalogoXqm
         public SupervisionCatalogoController(ISupervisionCatalogoServicio servicio) => _servicio = servicio;
 
         [HttpGet("ofertas")]
-        public async Task<ActionResult<ResultadoOperacion<List<OfertaAdminListadoDto>>>> Ofertas()
+        public async Task<ActionResult<ResultadoOperacion<PaginacionRespuestaDto<OfertaAdminListadoDto>>>> Ofertas(
+            [FromQuery] string? busqueda = null,
+            [FromQuery] string? estado = null,
+            [FromQuery] int pagina = 1,
+            [FromQuery] int tamanioPagina = 20)
         {
-            var r = await _servicio.ListarOfertasAsync();
+            var r = await _servicio.ListarOfertasAsync(busqueda, estado, pagina, tamanioPagina);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
@@ -43,10 +49,21 @@ namespace TiendaVirtual.Api.Controllers.CatalogoXqm
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 
-        [HttpGet("inventario")]
-        public async Task<ActionResult<ResultadoOperacion<List<InventarioAdminDto>>>> Inventario()
+        [HttpGet("tiendas/{vendedorId:int}/elegibilidad-producto")]
+        public async Task<ActionResult<ResultadoOperacion<ElegibilidadCreacionProductoDto>>> ElegibilidadProducto(int vendedorId)
         {
-            var r = await _servicio.ListarInventarioAsync();
+            var r = await _servicio.ObtenerElegibilidadCreacionProductoAsync(vendedorId);
+            return r.Exito ? Ok(r) : BadRequest(r);
+        }
+
+        [HttpGet("inventario")]
+        public async Task<ActionResult<ResultadoOperacion<PaginacionRespuestaDto<InventarioAdminDto>>>> Inventario(
+            [FromQuery] string? busqueda = null,
+            [FromQuery] bool soloStockBajo = false,
+            [FromQuery] int pagina = 1,
+            [FromQuery] int tamanioPagina = 20)
+        {
+            var r = await _servicio.ListarInventarioAsync(busqueda, soloStockBajo, pagina, tamanioPagina);
             return r.Exito ? Ok(r) : BadRequest(r);
         }
 

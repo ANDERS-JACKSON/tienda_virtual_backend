@@ -33,7 +33,7 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
                         Comision = g.Sum(s => s.MontoComision),
                         Neto = g.Sum(s => s.MontoVendedor),
                         Liquidable = g.Sum(s => s.Estado == TipoEstadoSuborden.Entregada ? s.MontoVendedor : 0m),
-                        EnCurso = g.Sum(s => s.Estado == TipoEstadoSuborden.EnPreparacion || s.Estado == TipoEstadoSuborden.EnCamino
+                        EnCurso = g.Sum(s => s.Estado == TipoEstadoSuborden.Pendiente || s.Estado == TipoEstadoSuborden.EnPreparacion || s.Estado == TipoEstadoSuborden.EnCamino
                             ? s.MontoVendedor : 0m),
                         Disputa = g.Count(s => s.Estado == TipoEstadoSuborden.EnDisputa),
                     })

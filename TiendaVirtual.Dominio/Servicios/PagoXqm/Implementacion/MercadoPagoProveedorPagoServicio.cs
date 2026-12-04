@@ -468,6 +468,13 @@ namespace TiendaVirtual.Dominio.Servicios.PagoXqm.Implementacion
             if (statusCode == 401 || raw.Contains("unauthorized") || raw.Contains("invalid access token"))
                 return "Credenciales de Mercado Pago inválidas. Verifica Access Token y Public Key.";
 
+            // Falla temporal de Mercado Pago (500/internal_error): no se cobró nada; se puede reintentar.
+            if (statusCode >= 500 || raw.Contains("internal_error") || raw.Contains("internal server"))
+                return "Mercado Pago no pudo procesar el pago en este momento. No se realizó ningún cobro: inténtalo de nuevo en unos segundos.";
+
+            if (raw.Contains("yape") && raw.Contains("token"))
+                return "El código de Yape expiró o ya se usó. Genera un código nuevo en la app Yape e inténtalo de nuevo.";
+
             if (raw.Contains("invalid_card_token") || raw.Contains("invalid token") || raw.Contains("card_token"))
                 return "El token de tarjeta expiró o es inválido. Vuelve a ingresar los datos e intenta de nuevo.";
 

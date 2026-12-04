@@ -8,7 +8,7 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public string SlugTienda { get; set; } = null!;
         public string BiografiaResumen { get; set; } = null!;
         public bool TieneTextoCompleto { get; set; }
-        /// <summary>Logo de la tienda (avatar). No usar BannerUrl.</summary>
+        /// <summary>Logo de la tienda (avatar).</summary>
         public string? ImagenUrl { get; set; }
         public string? CategoriaPrincipal { get; set; }
     }
@@ -21,7 +21,6 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         public string SlugTienda { get; set; } = null!;
         public string Biografia { get; set; } = null!;
         public string? LogoUrl { get; set; }
-        public string? BannerUrl { get; set; }
         public decimal CalificacionPromedio { get; set; }
         public int TotalProductos { get; set; }
         public bool VendePatrones { get; set; }

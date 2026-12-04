@@ -73,9 +73,19 @@ namespace TiendaVirtual.Pruebas.Ventas
         public void SinCambios_NoRegistraHito()
         {
             using var ctx = Contexto();
-            var o = Orden(TipoEstadoOrden.Pagada, TipoEstadoSuborden.EnPreparacion);
+            var o = Orden(TipoEstadoOrden.Pagada, TipoEstadoSuborden.Pendiente);
             Assert.False(HistorialPedido.RecalcularEstadoOrden(ctx, o));
+            Assert.Equal(TipoEstadoOrden.Pagada, o.Estado);
             Assert.Empty(ctx.ChangeTracker.Entries<OrdenHistorial>());
+        }
+
+        [Fact]
+        public void LaTiendaEmpiezaAPreparar_LaOrdenPasaAEnPreparacion()
+        {
+            using var ctx = Contexto();
+            var o = Orden(TipoEstadoOrden.Pagada, TipoEstadoSuborden.EnPreparacion, TipoEstadoSuborden.Pendiente);
+            Assert.True(HistorialPedido.RecalcularEstadoOrden(ctx, o));
+            Assert.Equal(TipoEstadoOrden.EnPreparacion, o.Estado);
         }
     }
 }

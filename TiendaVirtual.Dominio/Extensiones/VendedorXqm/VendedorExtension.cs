@@ -26,7 +26,6 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
             vendedor.SlugTienda = dto.SlugTienda.Normalizar();
             vendedor.Biografia = dto.Biografia?.Normalizar_null();
             vendedor.LogoUrl = dto.LogoUrl?.Normalizar_null();
-            vendedor.BannerUrl = dto.BannerUrl?.Normalizar_null();
             vendedor.Estado = (TipoEstadoVendedor)dto.Estado.Id;
             vendedor.CalificacionPromedio = dto.CalificacionPromedio;
             vendedor.TotalVentas = dto.TotalVentas;
@@ -51,7 +50,6 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
             dto.SlugTienda = entidad.SlugTienda;
             dto.Biografia = entidad.Biografia;
             dto.LogoUrl = entidad.LogoUrl;
-            dto.BannerUrl = entidad.BannerUrl;
             dto.Estado = new EnumeracionDto
             {
                 Id = (int)entidad.Estado,
@@ -77,13 +75,14 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
                 SlugTienda = entidad.SlugTienda,
                 Biografia = entidad.Biografia,
                 LogoUrl = entidad.LogoUrl,
-                BannerUrl = entidad.BannerUrl,
                 NumeroYape = entidad.NumeroYape,
                 NumeroWhatsapp = entidad.NumeroWhatsapp,
                 DistritoId = entidad.DistritoId,
                 UbicacionDepartamento = entidad.UbicacionDepartamento,
                 UbicacionProvincia = entidad.UbicacionProvincia,
                 UbicacionDistrito = entidad.UbicacionDistrito,
+                Direccion = entidad.Direccion,
+                ReferenciaDireccion = entidad.ReferenciaDireccion,
                 Estado = new EnumeracionDto
                 {
                     Id = (int)entidad.Estado,
@@ -109,7 +108,6 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
                 SlugTienda = entidad.SlugTienda,
                 Biografia = incluirBiografia ? entidad.Biografia : null,
                 LogoUrl = entidad.LogoUrl,
-                BannerUrl = entidad.BannerUrl,
                 CalificacionPromedio = entidad.CalificacionPromedio,
                 TotalProductos = totalProductos,
                 VendePatrones = entidad.VendePatrones,
@@ -155,7 +153,6 @@ namespace TiendaVirtual.Dominio.Extensiones.VendedorXqm
                 SlugTienda = entidad.SlugTienda,
                 Biografia = entidad.Biografia!.Trim(),
                 LogoUrl = entidad.LogoUrl,
-                BannerUrl = entidad.BannerUrl,
                 CalificacionPromedio = entidad.CalificacionPromedio,
                 TotalProductos = totalProductos,
                 VendePatrones = entidad.VendePatrones,

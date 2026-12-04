@@ -103,7 +103,6 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
             {
                 "producto" or "imagen" when vendedor != null => $"{raiz}/vendedores/{vendedor}/productos",
                 "logo" when vendedor != null => $"{raiz}/vendedores/{vendedor}/logo",
-                "banner" when vendedor != null => $"{raiz}/vendedores/{vendedor}/banner",
                 "pdf" when vendedor != null => $"{raiz}/vendedores/{vendedor}/patrones",
                 "kyc" when vendedor != null => $"{raiz}/vendedores/{vendedor}/kyc",
                 "envio" when vendedor != null => $"{raiz}/vendedores/{vendedor}/envios",
@@ -126,7 +125,6 @@ namespace TiendaVirtual.Dominio.Servicios.Sistema.Implementacion
                 "imagen" => new Destino("imagen", "image", Array.Empty<string>()),
                 "producto" => new Destino("producto", "image", ["VENDEDOR", "ADMIN"]),
                 "logo" => new Destino("logo", "image", ["VENDEDOR", "ADMIN"]),
-                "banner" => new Destino("banner", "image", ["VENDEDOR", "ADMIN"]),
                 "envio" => new Destino("envio", "image", ["VENDEDOR", "ADMIN"]),
                 "pdf" => new Destino("pdf", "raw", ["VENDEDOR", "ADMIN"]),
                 "kyc" => new Destino("kyc", "image", ["VENDEDOR", "ADMIN"]),

@@ -38,6 +38,10 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         [MaxLength(1000)]
         public string? Notas { get; set; }
 
+        /// <summary>Celular de contacto del comprador (9 dígitos). Si el perfil no lo tenía, se guarda.</summary>
+        [MaxLength(20)]
+        public string? TelefonoContacto { get; set; }
+
         /// <summary>Si es true, otra persona retira el pedido en la agencia.</summary>
         public bool RetiraOtraPersona { get; set; }
 

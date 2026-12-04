@@ -327,6 +327,11 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 query = query.Where(p => _context.ColeccionProductos.Any(cp =>
                     cp.ColeccionId == coleccionId && cp.ProductoId == p.ProductoId));
             }
+            else if (filtros.EnCualquierColeccion == true)
+            {
+                query = query.Where(p => _context.ColeccionProductos.Any(cp =>
+                    cp.ProductoId == p.ProductoId && cp.Coleccion.Activa));
+            }
 
             if (!string.IsNullOrWhiteSpace(filtros.Busqueda))
             {

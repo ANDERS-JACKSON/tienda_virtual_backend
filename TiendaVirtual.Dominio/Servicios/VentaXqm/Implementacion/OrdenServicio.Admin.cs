@@ -116,7 +116,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 var pendientes = await _context.Ordenes
                     .CountAsync(o => o.Estado == TipoEstadoOrden.PendientePago);
                 var porDespachar = await _context.Ordenes
-                    .CountAsync(o => o.Subordenes.Any(s => s.Estado == TipoEstadoSuborden.EnPreparacion)
+                    .CountAsync(o => o.Subordenes.Any(s => s.Estado == TipoEstadoSuborden.Pendiente || s.Estado == TipoEstadoSuborden.EnPreparacion)
                         && (o.Estado == TipoEstadoOrden.Pagada || o.Estado == TipoEstadoOrden.EnPreparacion));
                 var enCamino = await _context.Ordenes.CountAsync(o => o.Estado == TipoEstadoOrden.EnCamino);
                 var disputas = await _context.Ordenes.CountAsync(o => o.Estado == TipoEstadoOrden.Disputada);
@@ -256,6 +256,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         new { subordenId = sub.SubordenId });
                 }
 
+                _correoPedido?.Encolar(orden.OrdenId, PlantillaCorreo.PedidoCanceladoCliente, motivo);
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)

@@ -47,10 +47,12 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public string? Notas { get; set; }
         public string? MotivoCancelacion { get; set; }
         public string? ModalidadEntrega { get; set; }
-        /// <summary>Solo en la vista admin.</summary>
+        /// <summary>Nombre del comprador (el dueño del pedido o la vista admin).</summary>
         public string? NombreCliente { get; set; }
         /// <summary>Solo en la vista admin.</summary>
         public string? DocumentoCliente { get; set; }
+        public string? MetodoPago { get; set; }
+        public string? ProveedorPago { get; set; }
         public List<SubordenDto> Subordenes { get; set; } = new();
         public List<OrdenHistorialDto> Historial { get; set; } = new();
     }

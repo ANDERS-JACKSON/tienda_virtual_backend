@@ -31,12 +31,14 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         protected readonly TiendaVirtualDbContext _context;
         private readonly ILogger<OrdenServicio> _logger;
         private readonly INotificacionServicio _notificacionServicio;
+        private readonly INotificadorCorreoPedido? _correoPedido;
 
-        public OrdenServicio(TiendaVirtualDbContext context, INotificacionServicio notificacionServicio, ILogger<OrdenServicio> logger)
+        public OrdenServicio(TiendaVirtualDbContext context, INotificacionServicio notificacionServicio, ILogger<OrdenServicio> logger, INotificadorCorreoPedido? correoPedido = null)
         {
             _logger = logger;
             _context = context;
             _notificacionServicio = notificacionServicio;
+            _correoPedido = correoPedido;
         }
 
         public Task<ResultadoOperacion<OrdenDto>> CrearAsync(Guid usuarioId, CrearOrdenDto dto)
@@ -113,6 +115,29 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         d.DireccionId == dto.DireccionId && d.PersonaId == cliente.PersonaId);
                     if (direccion == null)
                         return ResultadoOperacion<OrdenDto>.SetError("La dirección no existe o no te pertenece.");
+                    if (string.IsNullOrWhiteSpace(direccion.Referencia))
+                        return ResultadoOperacion<OrdenDto>.SetError("Ingresa una referencia para ubicar la entrega.");
+                }
+
+                // Celular de contacto: obligatorio en todo pedido (la tienda coordina la entrega).
+                // Prioridad: el del checkout → el del perfil → el de la dirección elegida.
+                var telefonoContacto = NormalizarCelular(dto.TelefonoContacto);
+                if (!string.IsNullOrWhiteSpace(dto.TelefonoContacto) && telefonoContacto == null)
+                    return ResultadoOperacion<OrdenDto>.SetError(
+                        "Ingresa un celular válido: 9 dígitos que empiecen con 9.");
+                var telefonoPedido = telefonoContacto
+                    ?? NormalizarCelular(cliente.TelefonoPersona)
+                    ?? NormalizarCelular(direccion?.Telefono);
+                if (telefonoPedido == null)
+                    return ResultadoOperacion<OrdenDto>.SetError(
+                        "Agrega tu número de celular para que la tienda pueda coordinar la entrega.");
+
+                // Se guarda en el perfil para los próximos pedidos (y para el vendedor).
+                if (telefonoContacto != null && NormalizarCelular(cliente.TelefonoPersona) != telefonoContacto)
+                {
+                    var personaCliente = await _context.Personas
+                        .FirstOrDefaultAsync(p => p.PersonaId == cliente.PersonaId);
+                    if (personaCliente != null) personaCliente.Telefono = telefonoContacto;
                 }
 
                 // 4. Método de envío solo para domicilio. El recojo no usa agencia.
@@ -266,7 +291,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         ModalidadEntrega = "recojo",
                         NombreReceptor = (cliente.NombreCliente ?? "Cliente").Trim(),
                         DniReceptor = cliente.Documento,
-                        Telefono = cliente.TelefonoPersona,
+                        Telefono = telefonoPedido,
                         Departamento = punto.Departamento ?? "",
                         Provincia = punto.Provincia ?? "",
                         Distrito = punto.Distrito ?? "",
@@ -279,7 +304,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 }
                 else if (hayFisicos)
                 {
-                    var retiro = ResolverRetiro(dto, cliente.NombreCliente, cliente.Documento, cliente.TelefonoPersona);
+                    var retiro = ResolverRetiro(dto, cliente.NombreCliente, cliente.Documento, telefonoPedido);
                     if (retiro.Error != null)
                         return ResultadoOperacion<OrdenDto>.SetError(retiro.Error);
 
@@ -310,7 +335,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     NumeroOrden = numeroOrden,
                     ClienteId = usuarioId,
                     CorreoCliente = cliente.Correo,
-                    TelefonoCliente = cliente.TelefonoPersona,
+                    TelefonoCliente = telefonoPedido,
                     DireccionEnvio = direccionJson,
                     ModalidadEntrega = hayFisicos ? modalidad : "domicilio",
                     PuntoRecojoId = punto?.PuntoRecojoId,
@@ -537,6 +562,8 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     }
                 }
 
+                _correoPedido?.Encolar(orden.OrdenId, PlantillaCorreo.PedidoRecibidoCliente);
+
                 return await ObtenerMiOrdenAsync(usuarioId, orden.OrdenId);
             }
             catch (DbUpdateConcurrencyException ex)
@@ -620,6 +647,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 await _context.SaveChangesAsync();
                 await trx.CommitAsync();
+                _correoPedido?.Encolar(orden.OrdenId, PlantillaCorreo.PedidoCanceladoCliente, orden.MotivoCancelacion);
                 return ResultadoOperacion<bool>.SetExito(true);
             }
             catch (Exception ex)
@@ -810,8 +838,8 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     .FirstOrDefaultAsync(o => o.OrdenId == ordenId
                         && (clienteId == null || o.ClienteId == clienteId));
 
-                // Datos del comprador: solo para la vista admin (consulta aparte).
-                var datosCliente = vistaAdmin && orden != null
+                // Datos del comprador: el dueño ya los conoce; también se usan en admin.
+                var datosCliente = orden != null
                     ? await _context.Usuarios.AsNoTracking()
                         .Where(u => u.UsuarioId == orden.ClienteId)
                         .Select(u => new
@@ -819,6 +847,15 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                             Nombre = (u.Persona.Nombres + " " + (u.Persona.ApellidoPaterno ?? "") + " " + (u.Persona.ApellidoMaterno ?? "")).Trim(),
                             u.Persona.NumeroDocumento,
                         })
+                        .FirstOrDefaultAsync()
+                    : null;
+
+                var pago = orden != null
+                    ? await _context.Transacciones.AsNoTracking()
+                        .Where(t => t.OrdenId == orden.OrdenId)
+                        .OrderByDescending(t => t.Estado == TipoEstadoTransaccion.Completada)
+                        .ThenByDescending(t => t.Fecha)
+                        .Select(t => new { t.MetodoPago, t.Proveedor })
                         .FirstOrDefaultAsync()
                     : null;
 
@@ -832,10 +869,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 // posterior legítimo. OJO: usar una lista explícita, NO una comparación
                 // numérica (Cancelada=6 y Disputada=7 son mayores que Pagada=2 y una orden
                 // cancelada por un pago fallido NO debe dar acceso al archivo).
-                var puedeDescargarPatron = orden.Estado is TipoEstadoOrden.Pagada
-                    or TipoEstadoOrden.EnPreparacion
-                    or TipoEstadoOrden.EnCamino
-                    or TipoEstadoOrden.Entregada;
+                var puedeDescargarPatron = EntregaPatron.PuedeDescargar(orden.Estado);
 
                 var dto = new OrdenDto
                 {
@@ -857,7 +891,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     MotivoCancelacion = orden.MotivoCancelacion,
                     ModalidadEntrega = orden.ModalidadEntrega,
                     NombreCliente = datosCliente?.Nombre,
-                    DocumentoCliente = datosCliente?.NumeroDocumento,
+                    DocumentoCliente = vistaAdmin ? datosCliente?.NumeroDocumento : null,
+                    MetodoPago = pago?.MetodoPago,
+                    ProveedorPago = pago?.Proveedor,
                     Historial = MapearHistorial(orden),
                     Subordenes = orden.Subordenes
                         .OrderBy(s => s.NumeroSuborden)
@@ -868,6 +904,11 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                             VendedorId = s.VendedorId,
                             NombreTienda = s.Vendedor.NombreTienda,
                             SlugTienda = s.Vendedor.SlugTienda,
+                            LogoTienda = s.Vendedor.LogoUrl,
+                            WhatsappTienda = s.Vendedor.NumeroWhatsapp,
+                            UbicacionTienda = UbicacionTienda(s.Vendedor),
+                            DireccionTienda = s.Vendedor.Direccion,
+                            ReferenciaTienda = s.Vendedor.ReferenciaDireccion,
                             NumeroSuborden = s.NumeroSuborden,
                             MetodoEnvio = s.MetodoEnvio?.Nombre,
                             Subtotal = s.Subtotal,
@@ -902,7 +943,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                                     TotalLinea = i.TotalLinea,
                                     TipoProducto = new EnumeracionDto(
                                         (int)i.TipoProducto, i.TipoProducto.GetDescription()),
-                                    ArchivoPatronUrl = puedeDescargarPatron ? i.ArchivoPatronUrl : null
+                                    ArchivoPatronUrl = puedeDescargarPatron ? EntregaPatron.Archivo(i) : null
                                 }).ToList()
                         }).ToList()
                 };
@@ -914,6 +955,18 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 _logger.LogError(ex, "Error en OrdenServicio.ObtenerDetalleInternoAsync");
                 return ResultadoOperacion<OrdenDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
             }
+        }
+
+        /// <summary>"Distrito, Provincia" (o la parte que tenga) de la tienda.</summary>
+        internal static string? UbicacionTienda(TiendaVirtual.Dominio.Modelo.VendedorXqm.Vendedor? v)
+        {
+            if (v == null) return null;
+            var partes = new[] { v.UbicacionDistrito, v.UbicacionProvincia, v.UbicacionDepartamento }
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return partes.Count == 0 ? null : string.Join(", ", partes);
         }
 
         internal static List<OrdenHistorialDto> MapearHistorial(Orden orden, Guid? soloSubordenId = null)
@@ -974,7 +1027,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 {
                     return ResultadoOperacion<EnvioDto>.SetError(
                         suborden.Estado == TipoEstadoSuborden.Pendiente
-                            ? "El pedido aún no está pagado. Espera a que el cliente complete el pago."
+                            ? (suborden.Orden.Estado == TipoEstadoOrden.PendientePago
+                                ? "El pedido aún no está pagado. Espera a que el cliente complete el pago."
+                                : "Primero marca el pedido como en preparación.")
                             : "Solo puedes registrar envío de pedidos en preparación.");
                 }
 
@@ -1042,13 +1097,6 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 await _context.SaveChangesAsync();
 
-                var nombreCliente = suborden.Orden.Cliente.Persona != null
-                    ? $"{suborden.Orden.Cliente.Persona.Nombres} {suborden.Orden.Cliente.Persona.ApellidoPaterno ?? ""}".Trim()
-                    : suborden.Orden.CorreoCliente;
-
-                static string ValorOGuion(string? valor) =>
-                    string.IsNullOrWhiteSpace(valor) ? "—" : valor.Trim();
-
                 await _notificacionServicio.CrearAsync(
                     suborden.Orden.ClienteId,
                     TipoNotificacion.SubordenEnCamino,
@@ -1060,18 +1108,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     (string.IsNullOrWhiteSpace(envio.ClaveRecojo)
                         ? string.Empty
                         : $" Clave: {envio.ClaveRecojo}."),
-                    new { subordenId },
-                    plantillaEmail: PlantillaCorreo.PedidoEnviadoCliente,
-                    placeholdersEmail: new Dictionary<string, string>
-                    {
-                        ["cliente"] = nombreCliente ?? "Cliente",
-                        ["numeroPedido"] = suborden.NumeroSuborden,
-                        ["nombreTienda"] = suborden.Vendedor.NombreTienda,
-                        ["codigoSeguimiento"] = ValorOGuion(envio.NumeroSeguimiento),
-                        ["codigoOrdenAgencia"] = ValorOGuion(envio.CodigoOrdenAgencia),
-                        ["claveRecojo"] = ValorOGuion(envio.ClaveRecojo),
-                        ["detallesEnvio"] = ValorOGuion(envio.Detalles)
-                    });
+                    new { subordenId });
+                _correoPedido?.Encolar(
+                    suborden.OrdenId, PlantillaCorreo.PedidoEnviadoCliente, subordenId: suborden.SubordenId);
 
                 return ResultadoOperacion<EnvioDto>.SetExito(envio.ToDto());
             }
@@ -1116,7 +1155,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 {
                     return ResultadoOperacion<bool>.SetError(
                         suborden.Estado == TipoEstadoSuborden.Pendiente
-                            ? "El pedido aún no está pagado."
+                            ? (suborden.Orden.Estado == TipoEstadoOrden.PendientePago
+                                ? "El pedido aún no está pagado."
+                                : "Primero marca el pedido como en preparación.")
                             : "Solo puedes marcar listo para recoger pedidos en preparación.");
                 }
 
@@ -1135,10 +1176,6 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 await _context.SaveChangesAsync();
 
-                var nombreCliente = suborden.Orden.Cliente.Persona != null
-                    ? $"{suborden.Orden.Cliente.Persona.Nombres} {suborden.Orden.Cliente.Persona.ApellidoPaterno ?? ""}".Trim()
-                    : suborden.Orden.CorreoCliente;
-
                 var lugarRecojo = string.IsNullOrWhiteSpace(suborden.Orden.PuntoRecojoNombre)
                     ? "el punto de recojo"
                     : suborden.Orden.PuntoRecojoNombre;
@@ -1151,16 +1188,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     TipoNotificacion.SubordenEnCamino,
                     "Tu pedido está listo para recoger",
                     mensajeDetalle,
-                    new { subordenId, recojoEnTienda = true, detalles },
-                    PlantillaCorreo.PedidoListoRecogerCliente,
-                    new Dictionary<string, string>
-                    {
-                        ["cliente"] = nombreCliente,
-                        ["numeroPedido"] = suborden.Orden.NumeroOrden,
-                        ["nombreTienda"] = suborden.Vendedor.NombreTienda,
-                        ["punto"] = lugarRecojo,
-                        ["mensaje"] = mensajeDetalle,
-                    });
+                    new { subordenId, recojoEnTienda = true, detalles });
+                _correoPedido?.Encolar(
+                    suborden.OrdenId, PlantillaCorreo.PedidoListoRecogerCliente, subordenId: suborden.SubordenId);
 
                 return ResultadoOperacion<bool>.SetExito(true);
             }
@@ -1202,30 +1232,45 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         "Registra el envío con el comprobante para marcar el pedido en camino.");
                 }
 
-                if (nuevoEstado == TipoEstadoSuborden.Entregada)
+                if (nuevoEstado == TipoEstadoSuborden.EnPreparacion)
+                {
+                    if (estadoAnterior != TipoEstadoSuborden.Pendiente
+                        || suborden.Orden.Estado is not (TipoEstadoOrden.Pagada or TipoEstadoOrden.EnPreparacion))
+                        return ResultadoOperacion<bool>.SetError(
+                            estadoAnterior == TipoEstadoSuborden.Pendiente
+                                ? "El pedido aún no está pagado."
+                                : "Solo puedes empezar a preparar un pedido pagado.");
+
+                    suborden.Estado = TipoEstadoSuborden.EnPreparacion;
+                    HistorialPedido.RegistrarSuborden(
+                        _context, suborden, TipoEstadoSuborden.EnPreparacion, "Tienda preparando el pedido",
+                        $"{suborden.Vendedor?.NombreTienda} ({suborden.NumeroSuborden})",
+                        ActoresHistorial.Vendedor, vendedorUsuarioId);
+                }
+                else if (nuevoEstado == TipoEstadoSuborden.Entregada)
                 {
                     if (estadoAnterior != TipoEstadoSuborden.EnCamino)
                         return ResultadoOperacion<bool>.SetError(
                             estadoAnterior == TipoEstadoSuborden.EnPreparacion
                                 ? "Primero registra el envío o marca el pedido como listo para recoger."
                                 : "Solo puedes marcar como entregado un pedido que ya está en camino o listo para recoger.");
+
+                    suborden.Estado = nuevoEstado;
+                    suborden.FechaEntrega = DateTime.UtcNow;
+                    HistorialPedido.RegistrarSuborden(
+                        _context, suborden, TipoEstadoSuborden.Entregada, "Pedido entregado",
+                        $"{suborden.Vendedor?.NombreTienda} ({suborden.NumeroSuborden})",
+                        ActoresHistorial.Vendedor, vendedorUsuarioId);
                 }
                 else
                 {
                     return ResultadoOperacion<bool>.SetError("Cambio de estado no permitido.");
                 }
 
-                suborden.Estado = nuevoEstado;
-                suborden.FechaEntrega = DateTime.UtcNow;
-
-                HistorialPedido.RegistrarSuborden(
-                    _context, suborden, TipoEstadoSuborden.Entregada, "Pedido entregado",
-                    $"{suborden.Vendedor?.NombreTienda} ({suborden.NumeroSuborden})",
-                    ActoresHistorial.Vendedor, vendedorUsuarioId);
                 await _context.Entry(suborden.Orden).Collection(o => o.Subordenes).LoadAsync();
                 HistorialPedido.RecalcularEstadoOrden(_context, suborden.Orden);
 
-                if (estadoAnterior != TipoEstadoSuborden.Entregada)
+                if (nuevoEstado == TipoEstadoSuborden.Entregada)
                 {
                     await _context.Vendedores
                         .Where(v => v.VendedorId == suborden.VendedorId)
@@ -1234,24 +1279,31 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 await _context.SaveChangesAsync();
 
-                var nombreCliente = suborden.Orden.Cliente.Persona != null
-                    ? $"{suborden.Orden.Cliente.Persona.Nombres} {suborden.Orden.Cliente.Persona.ApellidoPaterno ?? ""}".Trim()
-                    : suborden.Orden.CorreoCliente;
                 var tienda = suborden.Vendedor?.NombreTienda ?? "la tienda";
-                await _notificacionServicio.CrearAsync(
-                    suborden.Orden.ClienteId,
-                    TipoNotificacion.SubordenEntregada,
-                    "Tu pedido fue entregado",
-                    $"Tu pedido {suborden.NumeroSuborden} de {tienda} figura como entregado.",
-                    new { subordenId },
-                    PlantillaCorreo.PedidoEntregadoCliente,
-                    new Dictionary<string, string>
-                    {
-                        ["cliente"] = nombreCliente,
-                        ["numeroPedido"] = suborden.Orden.NumeroOrden,
-                        ["nombreTienda"] = tienda,
-                        ["numeroSuborden"] = suborden.NumeroSuborden,
-                    });
+                if (nuevoEstado == TipoEstadoSuborden.Entregada)
+                {
+                    await _notificacionServicio.CrearAsync(
+                        suborden.Orden.ClienteId,
+                        TipoNotificacion.SubordenEntregada,
+                        "Tu pedido fue entregado",
+                        $"Tu pedido {suborden.NumeroSuborden} de {tienda} figura como entregado.",
+                        new { subordenId });
+                }
+                else
+                {
+                    await _notificacionServicio.CrearAsync(
+                        suborden.Orden.ClienteId,
+                        TipoNotificacion.SubordenEnPreparacion,
+                        "Tu pedido está en preparación",
+                        $"{tienda} empezó a preparar tu pedido {suborden.NumeroSuborden}.",
+                        new { subordenId });
+                }
+                _correoPedido?.Encolar(
+                    suborden.OrdenId,
+                    nuevoEstado == TipoEstadoSuborden.Entregada
+                        ? PlantillaCorreo.PedidoEntregadoCliente
+                        : PlantillaCorreo.PedidoEnPreparacionCliente,
+                    subordenId: suborden.SubordenId);
 
                 return ResultadoOperacion<bool>.SetExito(true);
             }
@@ -1296,6 +1348,14 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                 return ("", "", null, "El celular de quien retira debe tener 9 dígitos y empezar con 9.");
 
             return (nombreOtro, dni, telefono, null);
+        }
+
+        /// <summary>Celular peruano: 9 dígitos que empiezan con 9 (acepta +51 / espacios). Si no es válido, null.</summary>
+        private static string? NormalizarCelular(string? valor)
+        {
+            var digitos = new string((valor ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (digitos.Length == 11 && digitos.StartsWith("51")) digitos = digitos[2..];
+            return digitos.Length == 9 && digitos[0] == '9' ? digitos : null;
         }
 
         private static string GenerarNumero(string prefijo)

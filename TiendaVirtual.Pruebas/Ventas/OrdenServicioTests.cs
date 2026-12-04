@@ -116,6 +116,37 @@ namespace TiendaVirtual.Pruebas.Ventas
             Assert.Equal("https://cdn.example.com/patrones/secreto.pdf", item.ArchivoPatronUrl);
         }
 
+        [Theory]
+        [InlineData(TipoEstadoOrden.Pagada, "patrones/nuevo.pdf")]
+        [InlineData(TipoEstadoOrden.PendientePago, null)]
+        [InlineData(TipoEstadoOrden.Cancelada, null)]
+        public async Task ObtenerMiOrden_SinCopiaDelPdf_UsaElArchivoActualDelProductoSoloSiEstaPagada(
+            TipoEstadoOrden estado, string? esperado)
+        {
+            var (servicio, contexto, clienteId, ordenId) = CrearOrdenDePrueba(estado);
+            contexto.Productos.Add(new Producto
+            {
+                ProductoId = 7,
+                VendedorId = 1,
+                CategoriaId = 1,
+                Nombre = "Patrón de tejido",
+                Slug = "patron-de-tejido",
+                Estado = TipoEstadoProducto.Activo,
+                Tipo = TipoProducto.Patron,
+                ArchivoPatronUrl = "patrones/nuevo.pdf",
+            });
+            contexto.VariantesProducto.Add(new VarianteProducto { VarianteId = 7, ProductoId = 7, Precio = 25, Activa = true });
+            var itemDb = contexto.ItemsOrden.Single();
+            itemDb.ArchivoPatronUrl = null;
+            itemDb.VarianteId = 7;
+            contexto.SaveChanges();
+
+            var resultado = await servicio.ObtenerMiOrdenAsync(clienteId, ordenId);
+
+            Assert.True(resultado.Exito);
+            Assert.Equal(esperado, resultado.Datos!.Subordenes.Single().Items.Single().ArchivoPatronUrl);
+        }
+
         [Fact]
         public async Task ExpirarReservas_CancelaPedidosPendientePagoViejosYLiberaStock()
         {

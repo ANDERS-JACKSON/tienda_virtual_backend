@@ -75,57 +75,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetError(
                         "No tienes un perfil de vendedor.");
 
-                var cuentaVerificada = vendedor.Estado == TipoEstadoVendedor.Activo;
-                var planActivo = cuentaVerificada
-                    && await _suscripcionServicio.PuedeVendedorPublicarAsync(vendedor.VendedorId);
-
-                var dto = new ElegibilidadCreacionProductoDto
-                {
-                    CuentaVerificada = cuentaVerificada,
-                    PlanActivo = planActivo,
-                    PuedeCrearProducto = cuentaVerificada && planActivo,
-                };
-
-                if (dto.PuedeCrearProducto)
-                {
-                    var plan = await LimiteProductosPlanHelper.ObtenerPlanVigenteAsync(
-                        _context, vendedor.VendedorId, DateTime.UtcNow);
-                    dto.NombrePlan = plan?.Nombre;
-                    dto.MaxProductos = plan?.MaxProductos;
-                    dto.ProductosEnUso = await LimiteProductosPlanHelper.ContarEnUsoAsync(_context, vendedor.VendedorId);
-
-                    if (plan?.MaxProductos is int max && dto.ProductosEnUso >= max)
-                    {
-                        dto.PuedeCrearProducto = false;
-                        dto.CodigoBloqueo = "LIMITE_PLAN";
-                        dto.Mensaje = LimiteProductosPlanHelper.MensajeLimiteAlcanzado(plan);
-                        return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetExito(dto);
-                    }
-
-                    dto.CodigoBloqueo = "OK";
-                    dto.Mensaje = "Puedes crear productos.";
-                    return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetExito(dto);
-                }
-
-                if (!cuentaVerificada)
-                {
-                    dto.CodigoBloqueo = "VERIFICACION";
-                    dto.Mensaje = vendedor.Estado switch
-                    {
-                        TipoEstadoVendedor.PendienteVerificacion =>
-                            "Tu cuenta de vendedor aún no está verificada. Envía tus documentos primero.",
-                        TipoEstadoVendedor.Rechazado =>
-                            "Tu verificación fue rechazada. Revisa el detalle y reenvía tus documentos.",
-                        TipoEstadoVendedor.Suspendido =>
-                            "Tu cuenta de vendedor está suspendida. Contacta al soporte.",
-                        _ => "Tu cuenta de vendedor no está habilitada para crear productos.",
-                    };
-                    return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetExito(dto);
-                }
-
-                dto.CodigoBloqueo = "PLAN";
-                dto.Mensaje =
-                    "Necesitas un plan activo para crear productos. Contrata o reactiva tu suscripción en la sección de planes.";
+                var dto = await ElegibilidadCreacionProductoHelper.EvaluarAsync(_context, vendedor);
                 return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetExito(dto);
             }
             catch (Exception ex)
@@ -153,7 +103,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 // porque cambia las URLs públicas de la tienda y rompe links externos.
                 if (!CelularValido(dto.NumeroYape, out var yape) || !CelularValido(dto.NumeroWhatsapp, out var whatsapp))
                     return ResultadoOperacion<VendedorPerfilDto>.SetError(
-                        "Yape y WhatsApp deben ser celulares de 9 dígitos que empiecen con 9.");
+                        CelularPeru.MensajeError);
                 vendedor.NombreTienda = string.IsNullOrWhiteSpace(dto.NombreTienda) ? vendedor.NombreTienda : dto.NombreTienda.Trim();
                 vendedor.Biografia = string.IsNullOrWhiteSpace(dto.Biografia) ? null : dto.Biografia.Trim();
                 vendedor.NumeroYape = yape;
@@ -178,11 +128,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     vendedor.UbicacionDistrito = ubicacion.Distrito;
                 }
 
+                var errorDireccion = AplicarDireccion(vendedor, dto.Direccion, dto.ReferenciaDireccion);
+                if (errorDireccion != null)
+                    return ResultadoOperacion<VendedorPerfilDto>.SetError(errorDireccion);
+
                 // Solo actualizar imágenes si vienen en el body (null = no enviado, conservar valor actual).
                 if (dto.LogoUrl != null)
                     vendedor.LogoUrl = string.IsNullOrWhiteSpace(dto.LogoUrl) ? null : dto.LogoUrl.Trim();
-                if (dto.BannerUrl != null)
-                    vendedor.BannerUrl = string.IsNullOrWhiteSpace(dto.BannerUrl) ? null : dto.BannerUrl.Trim();
 
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<VendedorPerfilDto>.SetExito(
@@ -205,9 +157,8 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     return ResultadoOperacion<VendedorPerfilDto>.SetError("El DTO es nulo.");
 
                 var tieneLogo = !string.IsNullOrWhiteSpace(dto.LogoUrl);
-                var tieneBanner = !string.IsNullOrWhiteSpace(dto.BannerUrl);
-                if (!tieneLogo && !tieneBanner && !dto.QuitarLogo && !dto.QuitarBanner)
-                    return ResultadoOperacion<VendedorPerfilDto>.SetError("Indica al menos logo o banner.");
+                if (!tieneLogo && !dto.QuitarLogo)
+                    return ResultadoOperacion<VendedorPerfilDto>.SetError("Indica el logo o márcalo para quitar.");
 
                 var vendedor = await _context.Vendedores
                     .FirstOrDefaultAsync(v => v.UsuarioId == usuarioId);
@@ -215,19 +166,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 if (vendedor == null)
                     return ResultadoOperacion<VendedorPerfilDto>.SetError("No tienes un perfil de vendedor.");
 
-                if ((tieneLogo && !IdentificadorMedia.EsValido(dto.LogoUrl))
-                    || (tieneBanner && !IdentificadorMedia.EsValido(dto.BannerUrl)))
+                if (tieneLogo && !IdentificadorMedia.EsValido(dto.LogoUrl))
                     return ResultadoOperacion<VendedorPerfilDto>.SetError(IdentificadorMedia.MensajeError);
 
                 if (tieneLogo)
                     vendedor.LogoUrl = dto.LogoUrl!.Trim();
                 else if (dto.QuitarLogo)
                     vendedor.LogoUrl = null;
-
-                if (tieneBanner)
-                    vendedor.BannerUrl = dto.BannerUrl!.Trim();
-                else if (dto.QuitarBanner)
-                    vendedor.BannerUrl = null;
 
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<VendedorPerfilDto>.SetExito(
@@ -271,6 +216,13 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 if (vendedor.Estado == TipoEstadoVendedor.Suspendido)
                     return ResultadoOperacion<SolicitudVerificacionDto>.SetError("Tu cuenta está suspendida. Contacta al administrador.");
+
+                // El cliente verá estos datos en sus pedidos: deben estar completos antes de verificar.
+                var faltantes = PerfilTiendaRequisitos.Faltantes(vendedor);
+                if (faltantes.Count > 0)
+                    return ResultadoOperacion<SolicitudVerificacionDto>.SetError(
+                        "Completa el perfil de tu tienda antes de enviar la verificación. Falta: "
+                        + string.Join(", ", faltantes) + ".");
 
                 // ¿Tiene una solicitud abierta sin resolver?
                 var solicitudAbierta = await _context.SolicitudesVerificacion
@@ -742,6 +694,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     MontoEnvio = s.MontoEnvio,
                     MontoVendedor = s.MontoVendedor,
                     Estado = new EnumeracionDto((int)s.Estado, s.Estado.GetDescription()),
+                    OrdenPagada = s.Orden.Estado != TipoEstadoOrden.PendientePago && s.Orden.Estado != TipoEstadoOrden.Cancelada,
                     Fecha = s.Orden.Fecha,
                     TotalItems = s.Items.Sum(i => i.Cantidad),
                     MetodoEnvio = s.MetodoEnvio?.Nombre,
@@ -807,7 +760,6 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 var suborden = await _context.Subordenes
                     .Include(s => s.Orden).ThenInclude(o => o.Cliente).ThenInclude(c => c.Persona)
                     .Include(s => s.Orden).ThenInclude(o => o.Historial)
-                    .Include(s => s.Orden).ThenInclude(o => o.Subordenes)
                     .Include(s => s.MetodoEnvio)
                     .Include(s => s.Envios)
                     .Include(s => s.Items)
@@ -845,6 +797,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     MontoComision = suborden.MontoComision,
                     MontoVendedor = suborden.MontoVendedor,
                     Estado = new EnumeracionDto((int)suborden.Estado, suborden.Estado.GetDescription()),
+                    OrdenPagada = suborden.Orden.Estado != TipoEstadoOrden.PendientePago && suborden.Orden.Estado != TipoEstadoOrden.Cancelada,
                     Fecha = suborden.Orden.Fecha,
                     FechaEnvio = suborden.FechaEnvio,
                     FechaEntrega = suborden.FechaEntrega,
@@ -1025,7 +978,6 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     CalificacionPromedio = v.CalificacionPromedio,
                     FechaRegistro = v.Usuario.FechaAlta,
                     LogoUrl = v.LogoUrl,
-                    BannerUrl = v.BannerUrl,
                     Biografia = v.Biografia,
                     NumeroYape = v.NumeroYape,
                     NumeroWhatsapp = v.NumeroWhatsapp,
@@ -1033,6 +985,8 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     UbicacionDepartamento = v.UbicacionDepartamento,
                     UbicacionProvincia = v.UbicacionProvincia,
                     UbicacionDistrito = v.UbicacionDistrito,
+                    Direccion = v.Direccion,
+                    ReferenciaDireccion = v.ReferenciaDireccion,
                     VendePatrones = v.VendePatrones,
                     MontoVendidoTotal = montoVendido,
                     ComisionGenerada = comision,
@@ -1143,7 +1097,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 if (!CelularValido(dto.NumeroYape, out var yapeAdm) || !CelularValido(dto.NumeroWhatsapp, out var whatsappAdm))
                     return ResultadoOperacion<VendedorAdminDetalleDto>.SetError(
-                        "Yape y WhatsApp deben ser celulares de 9 dígitos que empiecen con 9.");
+                        CelularPeru.MensajeError);
                 var estadoAnterior = v.Estado;
                 v.NombreTienda = dto.NombreTienda.Trim();
                 v.Biografia = string.IsNullOrWhiteSpace(dto.Biografia) ? null : dto.Biografia.Trim();
@@ -1154,8 +1108,6 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
 
                 if (dto.LogoUrl != null)
                     v.LogoUrl = string.IsNullOrWhiteSpace(dto.LogoUrl) ? null : dto.LogoUrl.Trim();
-                if (dto.BannerUrl != null)
-                    v.BannerUrl = string.IsNullOrWhiteSpace(dto.BannerUrl) ? null : dto.BannerUrl.Trim();
 
                 if (string.IsNullOrWhiteSpace(dto.DistritoId))
                 {
@@ -1176,6 +1128,10 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     v.UbicacionProvincia = ubicacion.Provincia;
                     v.UbicacionDistrito = ubicacion.Distrito;
                 }
+
+                var errorDireccionAdm = AplicarDireccion(v, dto.Direccion, dto.ReferenciaDireccion);
+                if (errorDireccionAdm != null)
+                    return ResultadoOperacion<VendedorAdminDetalleDto>.SetError(errorDireccionAdm);
 
                 // Al suspender desde edición, pausar productos activos (misma regla que Suspender).
                 if (nuevoEstado == TipoEstadoVendedor.Suspendido &&
@@ -1225,6 +1181,8 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                 _context, vendedor.VendedorId);
             dto.CalificacionPromedio = await VendedorMetricasHelper.ObtenerCalificacionPromedioAsync(
                 _context, vendedor.VendedorId);
+            dto.DatosFaltantes = PerfilTiendaRequisitos.Faltantes(vendedor);
+            dto.PerfilCompleto = dto.DatosFaltantes.Count == 0;
             return dto;
         }
 
@@ -1261,6 +1219,31 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
                     g => g.OrderByDescending(x => x.Total).Select(x => x.CategoriaNombre).FirstOrDefault());
         }
 
+        /// <summary>
+        /// Dirección exacta y referencia. null = no se envió (se conserva, para clientes antiguos);
+        /// vacía = se quita. Devuelve el mensaje de error o null si está bien.
+        /// </summary>
+        internal static string? AplicarDireccion(Vendedor v, string? direccion, string? referencia)
+        {
+            if (direccion != null)
+            {
+                var limpia = PerfilTiendaRequisitos.LimpiarTexto(direccion);
+                if (limpia != null && limpia.Length < PerfilTiendaRequisitos.MinCaracteresDireccion)
+                    return "Escribe la dirección completa: calle o avenida y número (por ejemplo, Jr. Ayacucho 456).";
+                if (limpia != null && limpia.Length > 200)
+                    return "La dirección no puede pasar de 200 caracteres.";
+                v.Direccion = limpia;
+            }
+            if (referencia != null)
+            {
+                var limpia = PerfilTiendaRequisitos.LimpiarTexto(referencia);
+                if (limpia != null && limpia.Length > 150)
+                    return "La referencia no puede pasar de 150 caracteres.";
+                v.ReferenciaDireccion = limpia;
+            }
+            return null;
+        }
+
         private async Task<UbicacionTiendaResuelta?> ResolverUbigeoTiendaAsync(string? distritoId)
         {
             var id = (distritoId ?? string.Empty).Trim();
@@ -1286,15 +1269,7 @@ namespace TiendaVirtual.Dominio.Servicios.VendedorXqm.Implementacion
             string Distrito);
 
         /// <summary>Celular peruano: vacío (null) o 9 dígitos que empiezan con 9 (acepta +51 y espacios).</summary>
-        private static bool CelularValido(string? valor, out string? normalizado)
-        {
-            normalizado = null;
-            if (string.IsNullOrWhiteSpace(valor)) return true;
-            var digitos = new string(valor.Where(char.IsDigit).ToArray());
-            if (digitos.Length == 11 && digitos.StartsWith("51")) digitos = digitos[2..];
-            if (digitos.Length != 9 || digitos[0] != '9') return false;
-            normalizado = digitos;
-            return true;
-        }
+        private static bool CelularValido(string? valor, out string? normalizado) =>
+            CelularPeru.TryNormalizar(valor, out normalizado);
     }
 }

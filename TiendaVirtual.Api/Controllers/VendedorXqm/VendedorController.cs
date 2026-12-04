@@ -57,7 +57,7 @@ namespace TiendaVirtual.Api.Controllers.VendedorXqm
         }
 
         /// <summary>
-        /// Guarda logo y/o banner inmediatamente tras subirlos a Cloudinary.
+        /// Guarda el logo inmediatamente tras subirlo.
         /// </summary>
         [HttpPatch("mi-perfil/imagenes")]
         [Authorize(Roles = "VENDEDOR")]

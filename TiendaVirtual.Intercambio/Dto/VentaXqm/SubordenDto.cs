@@ -11,6 +11,12 @@ namespace TiendaVirtual.Intercambio.Dto.VentaXqm
         public int VendedorId { get; set; }
         public string NombreTienda { get; set; } = string.Empty;
         public string SlugTienda { get; set; } = string.Empty;
+        /// <summary>Contacto de la tienda para el comprador (detalle del pedido).</summary>
+        public string? LogoTienda { get; set; }
+        public string? WhatsappTienda { get; set; }
+        public string? UbicacionTienda { get; set; }
+        public string? DireccionTienda { get; set; }
+        public string? ReferenciaTienda { get; set; }
         public string NumeroSuborden { get; set; } = null!;
         public string? MetodoEnvio { get; set; }
         public decimal Subtotal { get; set; }

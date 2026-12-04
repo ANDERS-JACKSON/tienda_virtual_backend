@@ -11,7 +11,6 @@ namespace TiendaVirtual.Intercambio.Dto.VendedorXqm
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Biografia { get; set; }
         public string? LogoUrl { get; set; }
-        public string? BannerUrl { get; set; }
         public decimal CalificacionPromedio { get; set; }
         public int TotalProductos { get; set; }
         public bool VendePatrones { get; set; }

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TiendaVirtual.Dominio.Servicios.ConfiguracionXqm;
@@ -14,12 +16,26 @@ namespace TiendaVirtual.Api.Controllers.ConfiguracionXqm
 
         public CarruselInicioController(ICarruselInicioServicio servicio) => _servicio = servicio;
 
+        /// <summary>
+        /// Carrusel público. Responde con ETag: el navegador guarda la respuesta y, al revalidar,
+        /// recibe 304 (sin cuerpo) si nada cambió; si el admin cambió algo, llega lo nuevo al instante.
+        /// </summary>
         [HttpGet]
         [AllowAnonymous]
         public async Task<ActionResult<ResultadoOperacion<List<CarruselInicioDto>>>> Listar()
         {
             var r = await _servicio.ListarActivosAsync();
-            return r.Exito ? Ok(r) : BadRequest(r);
+            if (!r.Exito) return BadRequest(r);
+
+            var json = JsonSerializer.SerializeToUtf8Bytes(r.Datos, JsonSerializerOptions.Web);
+            var etag = $"\"{Convert.ToHexString(SHA256.HashData(json))[..32]}\"";
+            Response.Headers.ETag = etag;
+            Response.Headers.CacheControl = "public,no-cache";
+
+            if (Request.Headers.IfNoneMatch.Any(v => v == etag))
+                return StatusCode(StatusCodes.Status304NotModified);
+
+            return Ok(r);
         }
 
         [HttpGet("admin")]

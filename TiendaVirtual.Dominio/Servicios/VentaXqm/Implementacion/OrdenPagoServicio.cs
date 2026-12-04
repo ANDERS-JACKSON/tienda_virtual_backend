@@ -31,6 +31,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
         private readonly IOrdenServicio _ordenServicio;
         private readonly ICarritoServicio _carritoServicio;
         private readonly IEmailServicio _emailServicio;
+        private readonly INotificadorCorreoPedido? _correoPedido;
         private readonly IzipayOpciones _izipay;
         private readonly MercadoPagoOpciones _mercadoPago;
         private readonly IHostEnvironment _env;
@@ -47,7 +48,8 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             IOptions<MercadoPagoOpciones> mercadoPago,
             IHostEnvironment env,
             IConfiguration configuration,
-            ILogger<OrdenPagoServicio> logger)
+            ILogger<OrdenPagoServicio> logger,
+            INotificadorCorreoPedido? correoPedido = null)
         {
             _context = context;
             _notificacionServicio = notificacionServicio;
@@ -60,6 +62,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             _env = env;
             _urlPublicaMedia = configuration["Media:UrlPublica"];
             _logger = logger;
+            _correoPedido = correoPedido;
         }
 
         public async Task<ResultadoOperacion<ConfiguracionCheckoutPagoDto>> ObtenerConfiguracionCheckoutAsync(
@@ -146,6 +149,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         HorarioRecojoNota = dto.HorarioRecojoNota,
                         MetodoEnvioId = dto.MetodoEnvioId,
                         Notas = dto.Notas,
+                        TelefonoContacto = dto.TelefonoContacto,
                     });
 
                 if (!creada.Exito || creada.Datos == null)
@@ -785,7 +789,7 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
 
                 if (resultado.Exitoso && transaccion.OrdenId.HasValue)
                 {
-                    (tituloCliente, cuerpoCliente, _) =
+                    (tituloCliente, cuerpoCliente) =
                         await ActivarOrdenTrasPagoAsync(transaccion.OrdenId.Value);
                 }
 
@@ -1244,41 +1248,17 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                         .Select(u => u.Correo)
                         .FirstOrDefaultAsync();
 
-                var detalleCliente = ConstruirDetallePedidoHtml(orden, nombreCliente, orden.Subordenes.SelectMany(s => s.Items));
-
                 if (!string.IsNullOrWhiteSpace(correoCliente))
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await _emailServicio.EnviarAsync(
-                                correoCliente!,
-                                nombreCliente,
-                                PlantillaCorreo.PedidoPagadoCliente,
-                                new Dictionary<string, string>
-                                {
-                                    ["cliente"] = nombreCliente,
-                                    ["numeroPedido"] = orden.NumeroOrden,
-                                    ["totalPedido"] = orden.Total.ToString("N2"),
-                                    ["detallePedidoHtml"] = detalleCliente,
-                                });
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "Error enviando correo de pedido pagado al cliente");
-                        }
-                    });
-                }
+                    _correoPedido?.Encolar(orden.OrdenId, PlantillaCorreo.PedidoPagadoCliente);
 
-                foreach (var sub in orden.Subordenes.Where(s => s.Estado == TipoEstadoSuborden.EnPreparacion))
+                foreach (var sub in orden.Subordenes.Where(s => s.Estado == TipoEstadoSuborden.Pendiente))
                 {
                     var vendedor = sub.Vendedor;
                     if (vendedor == null) continue;
 
                     await _notificacionServicio.CrearAsync(
                         vendedor.UsuarioId,
-                        TipoNotificacion.SubordenEnPreparacion,
+                        TipoNotificacion.SubordenRecibida,
                         "Pedido pagado — preparar envío",
                         $"El pedido {sub.NumeroSuborden} fue pagado. Puedes comenzar a prepararlo.",
                         new { subordenId = sub.SubordenId, numeroSuborden = sub.NumeroSuborden },
@@ -1515,20 +1495,20 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
             return $"{baseUrl}/api/pagos/mercadopago/webhook";
         }
 
-        private async Task<(string? TituloCliente, string? CuerpoCliente, List<(Guid, string, string)> NotifsVendedor)>
-            ActivarOrdenTrasPagoAsync(Guid ordenId)
+        /// <summary>
+        /// El pago deja la orden en «Pagada». Las tiendas pasan a «En preparación»
+        /// solo cuando el vendedor lo marca desde su panel.
+        /// </summary>
+        private async Task<(string? TituloCliente, string? CuerpoCliente)> ActivarOrdenTrasPagoAsync(Guid ordenId)
         {
             var orden = await _context.Ordenes
-                .Include(o => o.Subordenes)
-                    .ThenInclude(s => s.Vendedor)
                 .Include(o => o.Subordenes)
                     .ThenInclude(s => s.Items)
                         .ThenInclude(i => i.Variante!)
                             .ThenInclude(v => v.Stock)
                 .FirstAsync(o => o.OrdenId == ordenId);
 
-            if (orden.Estado != TipoEstadoOrden.PendientePago)
-                return (null, null, new List<(Guid, string, string)>());
+            if (orden.Estado != TipoEstadoOrden.PendientePago) return (null, null);
 
             orden.Estado = TipoEstadoOrden.Pagada;
             HistorialPedido.RegistrarOrden(
@@ -1544,23 +1524,9 @@ namespace TiendaVirtual.Dominio.Servicios.VentaXqm.Implementacion
                     Math.Max(0, item.Variante.Stock.CantidadReservada - item.Cantidad);
             }
 
-            var notifsVendedor = new List<(Guid, string, string)>();
-            foreach (var sub in orden.Subordenes.Where(s => s.Estado == TipoEstadoSuborden.Pendiente))
-            {
-                sub.Estado = TipoEstadoSuborden.EnPreparacion;
-                HistorialPedido.RegistrarSuborden(
-                    _context, sub, TipoEstadoSuborden.EnPreparacion, "Tienda preparando el pedido",
-                    $"{sub.Vendedor.NombreTienda} ({sub.NumeroSuborden})", ActoresHistorial.Sistema);
-                notifsVendedor.Add((
-                    sub.Vendedor.UsuarioId,
-                    "Pedido pagado — preparar envío",
-                    $"El pedido {sub.NumeroSuborden} fue pagado. Puedes comenzar a prepararlo."));
-            }
-
             return (
                 "¡Pago confirmado!",
-                $"Tu pedido {orden.NumeroOrden} fue pagado correctamente. Los artesanos comenzarán a prepararlo.",
-                notifsVendedor);
+                $"Tu pedido {orden.NumeroOrden} fue pagado correctamente. Las tiendas lo prepararán y te avisaremos de cada avance.");
         }
 
         private static ResultadoProcesarPagoOrdenDto MapearProcesar(

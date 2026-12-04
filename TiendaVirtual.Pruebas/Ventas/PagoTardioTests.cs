@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +83,38 @@ namespace TiendaVirtual.Pruebas.Ventas
             Assert.Equal(TipoEstadoOrden.Pagada, orden.Estado);
             var tx = await ctx.Transacciones.AsNoTracking().FirstAsync(t => t.TransaccionId == txId);
             Assert.Equal(TipoEstadoTransaccion.Completada, tx.Estado);
+            await LimpiarAsync(ctx, ordenId);
+        }
+
+        [Fact]
+        public async Task PagoAprobado_DejaLaOrdenPagadaYLasTiendasSinPreparar()
+        {
+            if (string.IsNullOrWhiteSpace(Conexion)) return;
+            var (ctx, servicio, _) = Crear();
+            var (ordenId, txId) = await SembrarAsync(ctx, TipoEstadoOrden.PendientePago, TipoEstadoTransaccion.Pendiente);
+            var vendedorId = await ctx.Vendedores.Select(v => v.VendedorId).FirstAsync();
+            ctx.Subordenes.Add(new TiendaVirtual.Dominio.Modelo.VentaXqm.Suborden
+            {
+                SubordenId = Guid.NewGuid(),
+                OrdenId = ordenId,
+                VendedorId = vendedorId,
+                NumeroSuborden = "SUB-PRUEBA-" + ordenId.ToString("N")[..8],
+                Estado = TipoEstadoSuborden.Pendiente,
+                Subtotal = 50m,
+            });
+            await ctx.SaveChangesAsync();
+            ctx.ChangeTracker.Clear();
+
+            var r = await servicio.AplicarResultadoProveedorAsync(Aprobado(txId));
+
+            Assert.True(r.Exito);
+            var orden = await ctx.Ordenes.AsNoTracking().Include(o => o.Subordenes).FirstAsync(o => o.OrdenId == ordenId);
+            Assert.Equal(TipoEstadoOrden.Pagada, orden.Estado);
+            Assert.All(orden.Subordenes, s => Assert.Equal(TipoEstadoSuborden.Pendiente, s.Estado));
+            Assert.DoesNotContain(
+                await ctx.OrdenesHistorial.AsNoTracking().Where(h => h.OrdenId == ordenId).ToListAsync(),
+                h => h.Estado == TipoEstadoSuborden.EnPreparacion.GetDescription());
+            await ctx.Subordenes.Where(s => s.OrdenId == ordenId).ExecuteDeleteAsync();
             await LimpiarAsync(ctx, ordenId);
         }
 

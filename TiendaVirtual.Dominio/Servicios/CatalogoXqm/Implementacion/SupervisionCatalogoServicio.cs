@@ -5,8 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TiendaVirtual.Comun.Enumeracion;
 using TiendaVirtual.Dominio.Modelo.CatalogoXqm;
+using TiendaVirtual.Dominio.Servicios.SuscripcionXqm.Implementacion;
 using TiendaVirtual.Intercambio;
 using TiendaVirtual.Intercambio.Dto.CatalogoXqm;
+using TiendaVirtual.Intercambio.Dto.Sistema;
+using TiendaVirtual.Intercambio.Dto.VendedorXqm;
 
 namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
 {
@@ -21,38 +24,59 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             _logger = logger;
         }
 
-        public async Task<ResultadoOperacion<List<OfertaAdminListadoDto>>> ListarOfertasAsync()
+        public async Task<ResultadoOperacion<PaginacionRespuestaDto<OfertaAdminListadoDto>>> ListarOfertasAsync(
+            string? busqueda, string? estado, int pagina, int tamanioPagina)
         {
             try
             {
+                pagina = Math.Max(1, pagina);
+                tamanioPagina = Math.Clamp(tamanioPagina, 1, 100);
                 var now = DateTime.UtcNow;
-                var ofertas = await _context.Ofertas.AsNoTracking()
-                    .Include(o => o.Producto).ThenInclude(p => p.Vendedor)
+
+                var query = _context.Ofertas.AsNoTracking().AsQueryable();
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                {
+                    var term = busqueda.Trim().ToLower();
+                    query = query.Where(o =>
+                        o.Producto.Nombre.ToLower().Contains(term) ||
+                        o.Producto.Vendedor.NombreTienda.ToLower().Contains(term) ||
+                        (o.Nombre != null && o.Nombre.ToLower().Contains(term)));
+                }
+                query = estado?.Trim().ToLowerInvariant() switch
+                {
+                    "vigente" => query.Where(o => o.Activa && o.FechaInicio <= now && o.FechaFin >= now),
+                    "activa" => query.Where(o => o.Activa),
+                    "inactiva" => query.Where(o => !o.Activa),
+                    _ => query
+                };
+
+                var total = await query.CountAsync();
+                var items = await query
                     .OrderByDescending(o => o.OfertaId)
-                    .Take(500)
+                    .Skip((pagina - 1) * tamanioPagina).Take(tamanioPagina)
+                    .Select(o => new OfertaAdminListadoDto
+                    {
+                        OfertaId = o.OfertaId,
+                        ProductoId = o.ProductoId,
+                        NombreProducto = o.Producto.Nombre,
+                        NombreTienda = o.Producto.Vendedor.NombreTienda,
+                        Nombre = o.Nombre,
+                        Alcance = string.IsNullOrWhiteSpace(o.Alcance) ? "producto" : o.Alcance,
+                        PorcentajeDescuento = o.PorcentajeDescuento,
+                        FechaInicio = o.FechaInicio,
+                        FechaFin = o.FechaFin,
+                        Activa = o.Activa,
+                        Vigente = o.Activa && o.FechaInicio <= now && o.FechaFin >= now
+                    })
                     .ToListAsync();
 
-                var items = ofertas.Select(o => new OfertaAdminListadoDto
-                {
-                    OfertaId = o.OfertaId,
-                    ProductoId = o.ProductoId,
-                    NombreProducto = o.Producto.Nombre,
-                    NombreTienda = o.Producto.Vendedor.NombreTienda,
-                    Nombre = o.Nombre,
-                    Alcance = string.IsNullOrWhiteSpace(o.Alcance) ? "producto" : o.Alcance,
-                    PorcentajeDescuento = o.PorcentajeDescuento,
-                    FechaInicio = o.FechaInicio,
-                    FechaFin = o.FechaFin,
-                    Activa = o.Activa,
-                    Vigente = o.Activa && o.FechaInicio <= now && o.FechaFin >= now
-                }).ToList();
-
-                return ResultadoOperacion<List<OfertaAdminListadoDto>>.SetExito(items);
+                return ResultadoOperacion<PaginacionRespuestaDto<OfertaAdminListadoDto>>.SetExito(
+                    Paginar(items, pagina, tamanioPagina, total));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error al listar ofertas de administración");
-                return ResultadoOperacion<List<OfertaAdminListadoDto>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+                return ResultadoOperacion<PaginacionRespuestaDto<OfertaAdminListadoDto>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
             }
         }
 
@@ -73,43 +97,68 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             }
         }
 
-        public async Task<ResultadoOperacion<List<InventarioAdminDto>>> ListarInventarioAsync()
+        public async Task<ResultadoOperacion<PaginacionRespuestaDto<InventarioAdminDto>>> ListarInventarioAsync(
+            string? busqueda, bool soloStockBajo, int pagina, int tamanioPagina)
         {
             try
             {
-                var variantes = await _context.VariantesProducto.AsNoTracking()
-                    .Include(v => v.Producto).ThenInclude(p => p.Vendedor)
-                    .Include(v => v.Stock)
-                    .Where(v => v.Producto.Tipo != TipoProducto.Patron)
+                pagina = Math.Max(1, pagina);
+                tamanioPagina = Math.Clamp(tamanioPagina, 1, 100);
+
+                var query = _context.VariantesProducto.AsNoTracking()
+                    .Where(v => v.Producto.Tipo != TipoProducto.Patron);
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                {
+                    var term = busqueda.Trim().ToLower();
+                    query = query.Where(v =>
+                        v.Producto.Nombre.ToLower().Contains(term) ||
+                        v.Producto.Vendedor.NombreTienda.ToLower().Contains(term) ||
+                        (v.Nombre != null && v.Nombre.ToLower().Contains(term)) ||
+                        (v.Sku != null && v.Sku.ToLower().Contains(term)));
+                }
+                if (soloStockBajo)
+                    query = query.Where(v => v.Stock != null && v.Stock.CantidadDisponible <= v.Stock.UmbralStockBajo);
+
+                var total = await query.CountAsync();
+                var items = await query
                     .OrderBy(v => v.Producto.Nombre)
                     .ThenBy(v => v.VarianteId)
-                    .Take(500)
+                    .Skip((pagina - 1) * tamanioPagina).Take(tamanioPagina)
+                    .Select(v => new InventarioAdminDto
+                    {
+                        VarianteId = v.VarianteId,
+                        ProductoId = v.ProductoId,
+                        NombreProducto = v.Producto.Nombre,
+                        NombreTienda = v.Producto.Vendedor.NombreTienda,
+                        NombreVariante = v.Nombre,
+                        Sku = v.Sku,
+                        Precio = v.Precio,
+                        CantidadDisponible = v.Stock != null ? v.Stock.CantidadDisponible : 0,
+                        CantidadReservada = v.Stock != null ? v.Stock.CantidadReservada : 0,
+                        UmbralStockBajo = v.Stock != null ? v.Stock.UmbralStockBajo : 0,
+                        Activa = v.Activa,
+                        EsPatron = false
+                    })
                     .ToListAsync();
 
-                var items = variantes.Select(v => new InventarioAdminDto
-                {
-                    VarianteId = v.VarianteId,
-                    ProductoId = v.ProductoId,
-                    NombreProducto = v.Producto.Nombre,
-                    NombreTienda = v.Producto.Vendedor.NombreTienda,
-                    NombreVariante = v.Nombre,
-                    Sku = v.Sku,
-                    Precio = v.Precio,
-                    CantidadDisponible = v.Stock?.CantidadDisponible ?? 0,
-                    CantidadReservada = v.Stock?.CantidadReservada ?? 0,
-                    UmbralStockBajo = v.Stock?.UmbralStockBajo ?? 0,
-                    Activa = v.Activa,
-                    EsPatron = false
-                }).ToList();
-
-                return ResultadoOperacion<List<InventarioAdminDto>>.SetExito(items);
+                return ResultadoOperacion<PaginacionRespuestaDto<InventarioAdminDto>>.SetExito(
+                    Paginar(items, pagina, tamanioPagina, total));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error al listar inventario");
-                return ResultadoOperacion<List<InventarioAdminDto>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+                return ResultadoOperacion<PaginacionRespuestaDto<InventarioAdminDto>>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
             }
         }
+
+        private static PaginacionRespuestaDto<T> Paginar<T>(List<T> items, int pagina, int tamanioPagina, int total) => new()
+        {
+            Items = items,
+            Pagina = pagina,
+            TamanioPagina = tamanioPagina,
+            TotalRegistros = total,
+            HayMas = pagina * tamanioPagina < total
+        };
 
         public async Task<ResultadoOperacion<InventarioAdminDto>> AjustarInventarioAsync(int varianteId, AjustarInventarioDto dto)
         {
@@ -174,6 +223,12 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .FirstOrDefaultAsync(v => v.VendedorId == dto.VendedorId);
                 if (tienda == null)
                     return ResultadoOperacion<int>.SetError("Elige la tienda.");
+
+                var elegibilidad = await ElegibilidadCreacionProductoHelper.EvaluarAsync(
+                    _context, tienda, mensajeAdmin: true);
+                if (!elegibilidad.PuedeCrearProducto)
+                    return ResultadoOperacion<int>.SetError(elegibilidad.Mensaje);
+
                 if (!await _context.Categorias.AnyAsync(c => c.CategoriaId == dto.CategoriaId && c.Activa))
                     return ResultadoOperacion<int>.SetError("Elige una categoría activa.");
 
@@ -231,6 +286,24 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 return ResultadoOperacion<int>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
             }
         }
+
+        public async Task<ResultadoOperacion<ElegibilidadCreacionProductoDto>> ObtenerElegibilidadCreacionProductoAsync(int vendedorId)
+        {
+            try
+            {
+                var dto = await ElegibilidadCreacionProductoHelper.EvaluarAsync(
+                    _context, vendedorId, mensajeAdmin: true);
+                if (dto == null)
+                    return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetError("Elige una tienda existente.");
+                return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetExito(dto);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al consultar elegibilidad de creación de producto");
+                return ResultadoOperacion<ElegibilidadCreacionProductoDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
+        }
+
 
         private static string Slug(string texto)
         {

@@ -66,7 +66,7 @@ namespace TiendaVirtual.Dominio.Utilidad
                 nuevo = TipoEstadoOrden.Entregada;
             else if (activas.All(s => s.Estado is TipoEstadoSuborden.EnCamino or TipoEstadoSuborden.Entregada))
                 nuevo = TipoEstadoOrden.EnCamino;
-            else if (activas.Any(s => s.Estado is TipoEstadoSuborden.EnCamino or TipoEstadoSuborden.Entregada))
+            else if (activas.Any(s => s.Estado is TipoEstadoSuborden.EnPreparacion or TipoEstadoSuborden.EnCamino or TipoEstadoSuborden.Entregada))
                 nuevo = TipoEstadoOrden.EnPreparacion;
             else
                 nuevo = orden.Estado;
@@ -79,7 +79,9 @@ namespace TiendaVirtual.Dominio.Utilidad
                 TipoEstadoOrden.Entregada => ("Pedido entregado", "Todas las tiendas entregaron su parte del pedido."),
                 TipoEstadoOrden.EnCamino => (orden.ModalidadEntrega == "recojo" ? "Pedido listo para recoger" : "Pedido en camino",
                     "Todas las tiendas despacharon su parte del pedido."),
-                TipoEstadoOrden.EnPreparacion => ("Pedido parcialmente despachado", "Una o más tiendas ya despacharon; las demás siguen preparando."),
+                TipoEstadoOrden.EnPreparacion when activas.Any(s => s.Estado is TipoEstadoSuborden.EnCamino or TipoEstadoSuborden.Entregada) =>
+                    ("Pedido parcialmente despachado", "Una o más tiendas ya despacharon; las demás siguen preparando."),
+                TipoEstadoOrden.EnPreparacion => ("Pedido en preparación", "Una o más tiendas ya están preparando el pedido."),
                 TipoEstadoOrden.Disputada => ("Pedido en disputa", null),
                 TipoEstadoOrden.Cancelada => ("Pedido cancelado", "Todas las partes del pedido fueron canceladas."),
                 _ => (nuevo.GetDescription(), (string?)null),

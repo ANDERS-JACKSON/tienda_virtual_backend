@@ -13,6 +13,11 @@ namespace TiendaVirtual.Comun.Enumeracion
         SuscripcionPorVencer,
         PedidoEntregadoCliente,
         PedidoListoRecogerCliente,
-        ActivarCuenta
+        ActivarCuenta,
+        PedidoRecibidoCliente,
+        PedidoEnPreparacionCliente,
+        PedidoCanceladoCliente,
+        /// <summary>Cuenta creada y activa (registro con Google).</summary>
+        BienvenidaCuenta
     }
 }

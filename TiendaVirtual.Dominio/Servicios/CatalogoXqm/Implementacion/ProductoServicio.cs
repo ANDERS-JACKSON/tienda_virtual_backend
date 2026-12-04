@@ -136,20 +136,9 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 if (vendedor == null)
                     return ResultadoOperacion<ProductoDto>.SetError("No tienes perfil de vendedor.");
 
-                if (vendedor.Estado != TipoEstadoVendedor.Activo)
-                    return ResultadoOperacion<ProductoDto>.SetError(
-                        "Tu cuenta de vendedor aún no está verificada. Envía tus documentos primero.");
-
-                var planVigente = await LimiteProductosPlanHelper.ObtenerPlanVigenteAsync(
-                    _context, vendedor.VendedorId, DateTime.UtcNow);
-                if (planVigente == null)
-                    return ResultadoOperacion<ProductoDto>.SetError(
-                        "Necesitas un plan activo para crear productos. Contrata o reactiva tu suscripción en la sección de planes.");
-
-                if (planVigente.MaxProductos is int max &&
-                    await LimiteProductosPlanHelper.ContarEnUsoAsync(_context, vendedor.VendedorId) >= max)
-                    return ResultadoOperacion<ProductoDto>.SetError(
-                        LimiteProductosPlanHelper.MensajeLimiteAlcanzado(planVigente));
+                var elegibilidad = await ElegibilidadCreacionProductoHelper.EvaluarAsync(_context, vendedor);
+                if (!elegibilidad.PuedeCrearProducto)
+                    return ResultadoOperacion<ProductoDto>.SetError(elegibilidad.Mensaje);
 
                 if (!await _context.Categorias.AnyAsync(c => c.CategoriaId == dto.CategoriaId && c.Activa))
                     return ResultadoOperacion<ProductoDto>.SetError("La categoría no existe o está inactiva.");
@@ -185,14 +174,17 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     ? dto.Variantes?.Count ?? 0
                     : 1;
                 var limiteImagenes = LimiteImagenesPorVariantes(cantidadVariantes);
-                if (dto.Imagenes != null && dto.Imagenes.Count > limiteImagenes)
+                var cantidadImagenesNuevas = dto.Imagenes?.Select(i => i.Url?.Trim()).Distinct().Count() ?? 0;
+                if (dto.Imagenes == null || dto.Imagenes.Count < MinImagenesProducto || cantidadImagenesNuevas < MinImagenesProducto)
                     return ResultadoOperacion<ProductoDto>.SetError(
-                        cantidadVariantes > 3
-                            ? $"Máximo {limiteImagenes} imágenes cuando el producto tiene más de 3 variantes."
-                            : $"Máximo {limiteImagenes} imágenes por producto.");
+                        $"Agrega al menos {MinImagenesProducto} imágenes distintas del producto.");
+                if (dto.Imagenes.Count > limiteImagenes)
+                    return ResultadoOperacion<ProductoDto>.SetError(
+                        $"Máximo {limiteImagenes} imágenes por producto.");
 
-                if (!IdentificadorMedia.EsValidoOVacio(dto.ArchivoPatronUrl)
-                    || (dto.Imagenes != null && dto.Imagenes.Any(i => !IdentificadorMedia.EsValido(i.Url))))
+                if (!IdentificadorMedia.EsArchivoPatronValidoOVacio(dto.ArchivoPatronUrl))
+                    return ResultadoOperacion<ProductoDto>.SetError(IdentificadorMedia.MensajeErrorPatron);
+                if (dto.Imagenes != null && dto.Imagenes.Any(i => !IdentificadorMedia.EsValido(i.Url)))
                     return ResultadoOperacion<ProductoDto>.SetError(IdentificadorMedia.MensajeError);
 
                 // Slug único por vendedor
@@ -356,8 +348,8 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     return ResultadoOperacion<ProductoDto>.SetError(
                         "Un producto de tipo PATRÓN debe tener un archivo PDF.");
 
-                if (!IdentificadorMedia.EsValidoOVacio(dto.ArchivoPatronUrl))
-                    return ResultadoOperacion<ProductoDto>.SetError(IdentificadorMedia.MensajeError);
+                if (!IdentificadorMedia.EsArchivoPatronValidoOVacio(dto.ArchivoPatronUrl))
+                    return ResultadoOperacion<ProductoDto>.SetError(IdentificadorMedia.MensajeErrorPatron);
 
                 producto.CategoriaId = dto.CategoriaId;
                 producto.Nombre = dto.Nombre.Trim();
@@ -428,8 +420,9 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     return ResultadoOperacion<bool>.SetError(
                         $"Este producto fue ocultado por administración ({producto.MotivoPausaAdmin}). Corrígelo y contacta a soporte para que lo revisen.");
 
-                if (!producto.Imagenes.Any())
-                    return ResultadoOperacion<bool>.SetError("Debes agregar al menos una imagen antes de publicar.");
+                if (producto.Imagenes.Count < MinImagenesProducto)
+                    return ResultadoOperacion<bool>.SetError(
+                        $"Debes tener al menos {MinImagenesProducto} imágenes antes de publicar.");
 
                 var planVigente = await LimiteProductosPlanHelper.ObtenerPlanVigenteAsync(
                     _context, vendedor.VendedorId, DateTime.UtcNow);
@@ -703,9 +696,7 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                     .CountAsync(i => i.ProductoId == productoId);
                 if (cantidadImagenes >= limiteImagenes)
                     return ResultadoOperacion<ImagenProductoDto>.SetError(
-                        cantidadVariantes > 3
-                            ? $"Máximo {limiteImagenes} imágenes cuando el producto tiene más de 3 variantes."
-                            : $"Máximo {limiteImagenes} imágenes por producto.");
+                        $"Máximo {limiteImagenes} imágenes por producto.");
 
                 if (!IdentificadorMedia.EsValido(dto.Url))
                     return ResultadoOperacion<ImagenProductoDto>.SetError(IdentificadorMedia.MensajeError);
@@ -792,7 +783,22 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
                 if (vendedor == null || imagen.Producto.VendedorId != vendedor.VendedorId)
                     return ResultadoOperacion<bool>.SetError("No tienes permiso.");
 
+                var totalImagenes = await _context.ImagenesProducto
+                    .CountAsync(i => i.ProductoId == imagen.ProductoId);
+                if (totalImagenes <= MinImagenesProducto)
+                    return ResultadoOperacion<bool>.SetError(
+                        $"El producto debe tener al menos {MinImagenesProducto} imágenes. Sube otra antes de quitar esta.");
+
+                var eraPrincipal = imagen.EsPrincipal;
                 _context.ImagenesProducto.Remove(imagen);
+                if (eraPrincipal)
+                {
+                    // Siempre debe quedar una portada.
+                    var siguiente = await _context.ImagenesProducto
+                        .Where(i => i.ProductoId == imagen.ProductoId && i.ImagenId != imagen.ImagenId)
+                        .OrderBy(i => i.Orden).FirstOrDefaultAsync();
+                    if (siguiente != null) siguiente.EsPrincipal = true;
+                }
                 await _context.SaveChangesAsync();
                 return ResultadoOperacion<bool>.SetExito(true);
             }
@@ -1129,8 +1135,13 @@ namespace TiendaVirtual.Dominio.Servicios.CatalogoXqm.Implementacion
             }
         }
 
-        private static int LimiteImagenesPorVariantes(int cantidadVariantes) =>
-            cantidadVariantes > 3 ? 6 : 4;
+        /// <summary>Mínimo de imágenes para crear o publicar un producto.</summary>
+        public const int MinImagenesProducto = 2;
+        /// <summary>Máximo de imágenes por producto.</summary>
+        public const int MaxImagenesProducto = 6;
+
+        // Se mantiene la firma por compatibilidad: el máximo ya no depende de las variantes.
+        private static int LimiteImagenesPorVariantes(int cantidadVariantes) => MaxImagenesProducto;
 
         private async Task<(bool Ok, string Nombre, int? OpcionVarianteId, string? Error)> ResolverDatosVarianteAsync(
             int? opcionVarianteId, string? nombreLibre)

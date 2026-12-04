@@ -355,6 +355,9 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 if (!validacionComun.Exito)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError(validacionComun.Mensaje);
 
+                if (!CelularPeru.TryNormalizar(dto.NumeroYape, out var yapeRegistro))
+                    return ResultadoOperacion<RegistroRespuestaDto>.SetError(CelularPeru.MensajeError);
+
                 var slug = await ResolverSlugTiendaAsync(dto.NombreTienda, dto.SlugTienda);
                 if (slug == null)
                     return ResultadoOperacion<RegistroRespuestaDto>.SetError("Ese nombre de tienda ya está en uso, prueba con otro.");
@@ -377,7 +380,7 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                     NombreTienda = dto.NombreTienda,
                     SlugTienda = slug,
                     Biografia = dto.Biografia,
-                    NumeroYape = dto.NumeroYape,
+                    NumeroYape = yapeRegistro,
                     Estado = TipoEstadoVendedor.PendienteVerificacion,
                     CalificacionPromedio = 0,
                     TotalVentas = 0,

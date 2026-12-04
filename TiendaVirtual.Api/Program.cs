@@ -395,15 +395,32 @@ namespace TiendaVirtual.Api
 
             var tiposEstaticos = new FileExtensionContentTypeProvider();
             tiposEstaticos.Mappings[".webp"] = "image/webp";
+
+            // /media se sirve desde su carpeta física, creada al arrancar. Si wwwroot no existía al
+            // iniciar, ASP.NET dejaba el WebRoot "vacío" y las imágenes subidas después no se veían
+            // (respondían 401) hasta reiniciar el API.
+            var raizMedia = Path.Combine(
+                app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"),
+                "media");
+            Directory.CreateDirectory(raizMedia);
             app.UseStaticFiles(new StaticFileOptions
             {
+                FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(raizMedia),
+                RequestPath = "/media",
                 ContentTypeProvider = tiposEstaticos,
+                // Cada subida genera un nombre nuevo: el archivo nunca cambia → caché de 1 año.
                 OnPrepareResponse = ctx =>
-                {
-                    if (ctx.Context.Request.Path.StartsWithSegments("/media"))
-                        ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
-                }
+                    ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable",
             });
+            // Archivo de /media inexistente → 404 (no debe caer en la autenticación ni dar 401).
+            app.Map("/media", media => media.Run(ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                ctx.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            }));
+
+            app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = tiposEstaticos });
 
             app.UseAuthentication();
             app.UseAuthorization();

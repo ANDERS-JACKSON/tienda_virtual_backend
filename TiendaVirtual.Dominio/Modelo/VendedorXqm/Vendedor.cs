@@ -30,7 +30,6 @@ namespace TiendaVirtual.Dominio.Modelo.VendedorXqm
 
         public string? Biografia { get; set; }
         public string? LogoUrl { get; set; }
-        public string? BannerUrl { get; set; }
 
         [EnumValorValido]
         public TipoEstadoVendedor Estado { get; set; }
@@ -51,6 +50,12 @@ namespace TiendaVirtual.Dominio.Modelo.VendedorXqm
         public string? UbicacionDepartamento { get; set; }
         public string? UbicacionProvincia { get; set; }
         public string? UbicacionDistrito { get; set; }
+
+        /// <summary>Dirección exacta de la tienda (calle, número, interior). La ven sus compradores.</summary>
+        public string? Direccion { get; set; }
+
+        /// <summary>Referencia para llegar (opcional): "frente a la plaza", "2.º piso"…</summary>
+        public string? ReferenciaDireccion { get; set; }
 
         public bool VendePatrones { get; set; }
 

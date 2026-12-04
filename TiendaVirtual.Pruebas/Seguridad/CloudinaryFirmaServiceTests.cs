@@ -86,14 +86,13 @@ namespace TiendaVirtual.Pruebas.Seguridad
 
             var producto = servicio.Firmar("producto", ["VENDEDOR"], vendedorId: 12);
             var logo = servicio.Firmar("logo", ["VENDEDOR"], vendedorId: 12);
-            var banner = servicio.Firmar("banner", ["VENDEDOR"], vendedorId: 12);
             var pdf = servicio.Firmar("pdf", ["VENDEDOR"], vendedorId: 12);
             var kyc = servicio.Firmar("kyc", ["VENDEDOR"], vendedorId: 12);
             var envio = servicio.Firmar("envio", ["VENDEDOR"], vendedorId: 12);
 
             Assert.Equal("tienda/vendedores/12/productos", producto.Datos!.Folder);
             Assert.Equal("tienda/vendedores/12/logo", logo.Datos!.Folder);
-            Assert.Equal("tienda/vendedores/12/banner", banner.Datos!.Folder);
+            Assert.False(servicio.Firmar("banner", ["VENDEDOR"], vendedorId: 12).Exito);
             Assert.Equal("tienda/vendedores/12/patrones", pdf.Datos!.Folder);
             Assert.Equal("raw", pdf.Datos.ResourceType);
             Assert.Equal("tienda/vendedores/12/kyc", kyc.Datos!.Folder);

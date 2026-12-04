@@ -26,6 +26,11 @@ namespace TiendaVirtual.Intercambio.Dto.CatalogoXqm
 
         /// <summary>Solo productos de esta colección curada.</summary>
         public int? ColeccionId { get; set; }
+
+        /// <summary>
+        /// Si true y no hay ColeccionId, solo productos que pertenecen a alguna colección activa.
+        /// </summary>
+        public bool? EnCualquierColeccion { get; set; }
         public string? Busqueda { get; set; }
         public decimal? PrecioMin { get; set; }
         public decimal? PrecioMax { get; set; }

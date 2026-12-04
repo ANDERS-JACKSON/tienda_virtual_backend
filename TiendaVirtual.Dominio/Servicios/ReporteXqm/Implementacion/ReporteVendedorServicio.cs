@@ -100,8 +100,8 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
         /// <summary>Lo que la tienda debe atender hoy.</summary>
         private async Task<List<ReporteEscritorioAtencionDto>> AtencionAsync(int vendedorId)
         {
-            var porPreparar = await _context.Subordenes.AsNoTracking()
-                .CountAsync(s => s.VendedorId == vendedorId && s.Estado == TipoEstadoSuborden.EnPreparacion);
+            var porPreparar = await PedidosPagados(vendedorId)
+                .CountAsync(s => s.Estado == TipoEstadoSuborden.Pendiente || s.Estado == TipoEstadoSuborden.EnPreparacion);
             var enCamino = await _context.Subordenes.AsNoTracking()
                 .CountAsync(s => s.VendedorId == vendedorId && s.Estado == TipoEstadoSuborden.EnCamino);
             var stockBajo = await _context.Stocks.AsNoTracking()
@@ -135,7 +135,7 @@ namespace TiendaVirtual.Dominio.Servicios.ReporteXqm.Implementacion
         {
             var subs = PedidosPagados(vendedorId);
             var liquidable = await subs.Where(s => s.Estado == TipoEstadoSuborden.Entregada).SumAsync(s => (decimal?)s.MontoVendedor) ?? 0m;
-            var enCurso = await subs.Where(s => s.Estado == TipoEstadoSuborden.EnPreparacion || s.Estado == TipoEstadoSuborden.EnCamino)
+            var enCurso = await subs.Where(s => s.Estado == TipoEstadoSuborden.Pendiente || s.Estado == TipoEstadoSuborden.EnPreparacion || s.Estado == TipoEstadoSuborden.EnCamino)
                 .SumAsync(s => (decimal?)s.MontoVendedor) ?? 0m;
             var periodo = await subs.Where(s => s.Orden.Fecha >= p.Desde && s.Orden.Fecha < p.HastaExclusivo)
                 .GroupBy(_ => 1)

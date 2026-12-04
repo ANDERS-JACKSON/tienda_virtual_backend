@@ -138,6 +138,9 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 var usuarioCompleto = await QueryUsuarioConRelaciones()
                     .FirstAsync(u => u.UsuarioId == usuario.UsuarioId);
 
+                // La cuenta ya quedó creada: el correo de bienvenida nunca debe romper el registro.
+                await EnviarBienvenidaGoogleAsync(usuario, persona.Nombres);
+
                 return await ProcesarAccesoUsuarioAsync(
                     usuarioCompleto, direccionIp, agenteUsuario, esLoginExterno: true);
             }
@@ -146,6 +149,35 @@ namespace TiendaVirtual.Dominio.Servicios.SeguridadXqm.Implementacion
                 await transaccion.RollbackAsync();
                 _logger.LogError(ex, "Error en AutenticacionServicio.CompletarRegistroGoogleAsync");
                 return ResultadoOperacion<LoginRespuestaDto>.SetError("Ocurrió un error inesperado. Intente nuevamente.");
+            }
+        }
+
+        /// <summary>Correo + notificación de "cuenta creada" para quien se registra con Google.</summary>
+        private async Task EnviarBienvenidaGoogleAsync(Usuario usuario, string? nombres)
+        {
+            try
+            {
+                var baseUrl = (_configuration["Tienda:UrlPublica"] ?? "http://localhost:5173").TrimEnd('/');
+                var primer = (nombres ?? string.Empty)
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Hola";
+
+                await _notificacionServicio.CrearAsync(
+                    usuario.UsuarioId,
+                    TipoNotificacion.CreacionUsuario,
+                    "¡Bienvenido(a)! Tu cuenta fue creada",
+                    "Tu cuenta está activa. Ingresas con Google, sin contraseña.",
+                    null,
+                    plantillaEmail: PlantillaCorreo.BienvenidaCuenta,
+                    placeholdersEmail: new Dictionary<string, string>
+                    {
+                        ["nombre"] = primer,
+                        ["usuario"] = usuario.Correo,
+                        ["enlaceHtml"] = baseUrl,
+                    });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "No se pudo enviar la bienvenida (registro con Google) a {Usuario}", usuario.UsuarioId);
             }
         }
 

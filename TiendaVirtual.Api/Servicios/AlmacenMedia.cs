@@ -64,7 +64,7 @@ namespace TiendaVirtual.Api.Servicios
             }
 
             if (bytes.Length < 16 || !EsImagen(bytes))
-                return ResultadoOperacion<ArchivoGuardadoDto>.SetError("Formato no permitido. Solo JPG, PNG o WebP.");
+                return ResultadoOperacion<ArchivoGuardadoDto>.SetError(MensajeFormatoNoPermitido(bytes));
 
             SKBitmap imagen;
             try
@@ -199,7 +199,6 @@ namespace TiendaVirtual.Api.Servicios
         {
             "producto" or "imagen" => "productos",
             "logo" => "tiendas/logos",
-            "banner" => "tiendas/banners",
             "carrusel" => "inicio/carrusel",
             "franja" => "inicio/franjas",
             "aviso" => "inicio/avisos",
@@ -228,6 +227,20 @@ namespace TiendaVirtual.Api.Servicios
                 ms.Write(buffer, 0, leidos);
             }
             return ms.ToArray();
+        }
+
+        /// <summary>El nombre ".jpg" puede mentir: indica el formato real (HEIC del iPhone, AVIF de la web).</summary>
+        private static string MensajeFormatoNoPermitido(byte[] b)
+        {
+            if (b.Length >= 12 && b[4] == (byte)'f' && b[5] == (byte)'t' && b[6] == (byte)'y' && b[7] == (byte)'p')
+            {
+                var marca = System.Text.Encoding.ASCII.GetString(b, 8, 4);
+                if (marca is "avif" or "avis")
+                    return "La imagen está en formato AVIF aunque se llame .jpg. Guárdala como JPG, PNG o WebP.";
+                if (marca is "heic" or "heix" or "hevc" or "hevx" or "mif1" or "msf1")
+                    return "La foto está en formato HEIC (iPhone) aunque se llame .jpg. Guárdala como JPG, PNG o WebP.";
+            }
+            return "Formato no permitido. Solo JPG, PNG o WebP.";
         }
 
         private static bool EsImagen(byte[] b) => EsJpeg(b) || EsPng(b) || EsWebp(b);
